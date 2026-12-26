@@ -250,12 +250,14 @@ private fun AppRoot(speech: AndroidSpeech, voiceRequests: Int) {
         FullScreenHost()
         AnimatedVisibility(notesOpen, enter = fadeIn() + slideInHorizontally { it / 8 }, exit = fadeOut()) {
             BackHandler { notesOpen = false }
+            CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
             Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton({ notesOpen = false }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back to Today") }
                     Text("Notes", style = MaterialTheme.typography.titleLarge)
                 }
                 NotesScreen(notesVm, onDictate = { startVoice(it) })
+            }
             }
         }
 

@@ -84,6 +84,12 @@ internal fun niceStep(span: Double, count: Int): Double {
     return when { raw / mag <= 1 -> 1.0; raw / mag <= 2 -> 2.0; raw / mag <= 5 -> 5.0; else -> 10.0 } * mag
 }
 
+/** Candles between time labels: at least [min], and landing on whole hours and midnights so no date shows twice. */
+internal fun timeStep(min: Int, frameSeconds: Long): Int {
+    val steps = longArrayOf(300, 900, 1800, 3600, 7200, 10_800, 14_400, 21_600, 43_200, 86_400, 172_800, 432_000, 864_000)
+    return steps.firstOrNull { it % frameSeconds == 0L && it / frameSeconds >= min }?.let { (it / frameSeconds).toInt() } ?: min.coerceAtLeast(1)
+}
+
 @Composable
 fun CandleChart(
     candles: List<Candle>, frame: Frame, state: ChartState, showEma: Boolean, asLine: Boolean,
@@ -200,16 +206,17 @@ fun CandleChart(
             p += step
         }
         // Time labels: every k-th candle, aligned so they travel with the chart
-        val every = niceStep(90.dp.toPx() / cw * 1.0, 1).toInt().coerceAtLeast(1)
+        val every = timeStep(ceil(90.dp.toPx() / cw).toInt(), frame.seconds)
         val zone = ZoneId.systemDefault()
-        for (i in from..to) if ((candles[i].time / frame.seconds) % every == 0L) {
+        val offset = zone.rules.getOffset(Instant.ofEpochSecond(candles.last().time)).totalSeconds
+        for (i in from..to) if (((candles[i].time + offset) / frame.seconds) % every == 0L) {
             val cx = x(i)
             if (cx < 24.dp.toPx() || cx > w - 24.dp.toPx()) continue
             drawLine(scheme.outlineVariant.copy(alpha = .4f), Offset(cx, 0f), Offset(cx, h))
             val t = Instant.ofEpochSecond(candles[i].time).atZone(zone)
             val pattern = when {
-                frame.seconds >= 86_400 -> "MMM yy"
-                every * frame.seconds >= 43_200 || (t.hour == 0 && t.minute < 30) -> "d MMM"
+                every * frame.seconds >= 30 * 86_400L -> "MMM yy"
+                every * frame.seconds >= 86_400 || t.toLocalTime().toSecondOfDay() < frame.seconds -> "d MMM"
                 else -> "HH:mm"
             }
             val l = measurer.measure(t.format(DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH)), label)
