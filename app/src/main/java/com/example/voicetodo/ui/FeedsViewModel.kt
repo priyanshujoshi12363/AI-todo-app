@@ -17,7 +17,6 @@ import com.example.voicetodo.net.YouTube
 import com.example.voicetodo.notify.LiveHub
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -42,20 +41,11 @@ class FeedsViewModel(app: Application) : AndroidViewModel(app) {
 
     // --- markets ---
     var board by mutableStateOf(Load<Markets.Board>()); private set
-    var chart by mutableStateOf(Load<Markets.Chart>()); private set
-    private var chartJob: Job? = null
-
     fun loadBoard(force: Boolean = false) = viewModelScope.launch {
         // The dollar rate is always fetched: gold per 10 g in rupees needs it.
         val symbols = (prefs.watchlist.value.map { it.first } + listOf("INR=X")).distinct()
         attempt({ board }, { board = it }) { Markets.board(getApplication(), symbols, force) }
     }
-
-    fun loadChart(symbol: String, range: Markets.Range) {
-        chartJob?.cancel()
-        chartJob = viewModelScope.launch { attempt({ chart }, { chart = it }) { Markets.chart(getApplication(), symbol, range) } }
-    }
-    fun closeChart() { chartJob?.cancel(); chart = Load() }
 
     suspend fun searchSymbols(q: String): List<Markets.Hit>? = runCatching { withContext(Dispatchers.Default) { Markets.search(getApplication(), q) } }.getOrNull()
     fun addSymbol(h: Markets.Hit) {

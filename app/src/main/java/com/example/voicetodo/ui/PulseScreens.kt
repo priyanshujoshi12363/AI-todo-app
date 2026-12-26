@@ -1,20 +1,26 @@
 package com.example.voicetodo.ui
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.outlined.Fullscreen
+import androidx.compose.material.icons.outlined.FullscreenExit
+import androidx.compose.material3.Surface
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.voicetodo.net.Frame
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -42,18 +48,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,9 +62,6 @@ import com.example.voicetodo.net.Markets
 import com.example.voicetodo.net.News
 import kotlinx.coroutines.delay
 import java.text.NumberFormat
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 fun openLink(context: Context, url: String) {
@@ -80,11 +77,11 @@ private fun number(v: Double, digits: Int): String =
     NumberFormat.getNumberInstance(Locale("en", "IN")).apply { minimumFractionDigits = digits; maximumFractionDigits = digits }.format(v)
 
 private fun price(v: Double, symbol: String): String {
-    val digits = if (v >= 10_000) 0 else if (v >= 1) 2 else 4
+    val digits = digitsFor(v)
     val unit = when {
         symbol.startsWith("^") -> ""                                    // an index has points, not a currency
         symbol == "INR=X" || symbol.endsWith(".NS") || symbol.endsWith(".BO") || symbol.endsWith("-INR") -> "₹"
-        symbol.endsWith("-USD") || symbol.endsWith("=F") || '.' !in symbol -> "$"
+        symbol.startsWith("D:") || symbol.endsWith("-USD") || symbol.endsWith("=F") || '.' !in symbol -> "$"
         else -> ""
     }
     return if (unit == "$") "$" + NumberFormat.getNumberInstance(Locale.US).apply { minimumFractionDigits = digits; maximumFractionDigits = digits }.format(v) else unit + number(v, digits)
@@ -124,7 +121,7 @@ fun MarketsScreen(vm: FeedsViewModel, modifier: Modifier = Modifier) {
 private fun MarketList(vm: FeedsViewModel, list: List<Pair<String, String>>, onOpen: (String) -> Unit) {
     val state = vm.board
     var adding by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { while (true) { vm.loadBoard(); delay(120_000) } }
+    LaunchedEffect(Unit) { while (true) { vm.loadBoard(); delay(30_000) } }
     PullToRefreshBox(state.busy && state.data != null, { vm.loadBoard(force = true) }) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val b = state.data
@@ -133,7 +130,7 @@ private fun MarketList(vm: FeedsViewModel, list: List<Pair<String, String>>, onO
                 else Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
             } else {
                 item {
-                    Quiet((if (state.failed || b.stale) "Offline. Showing prices from " else "Updated ") + ago(b.at) + ". Quotes can be delayed.")
+                    Quiet((if (state.failed || b.stale) "Offline. Showing prices from " else "Updated ") + ago(b.at) + ". Coins and metals from Delta Exchange, stocks from Yahoo.")
                 }
                 items(list, key = { it.first }) { (symbol, name) ->
                     val q = b.quotes[symbol]
@@ -142,13 +139,13 @@ private fun MarketList(vm: FeedsViewModel, list: List<Pair<String, String>>, onO
                             Column(Modifier.weight(1.2f)) {
                                 Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 val rupee = b.quotes["INR=X"]?.last
-                                if (symbol == "GC=F" && q != null && rupee != null) Text(
+                                if (symbol == "D:XAUTUSD" && q != null && rupee != null) Text(
                                     "₹${number(q.last * rupee / GRAMS_PER_OUNCE * 10, 0)} per 10 g",
                                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             if (q == null) Quiet("No data") else {
-                                LineChart(q.prices, if (q.changePct >= 0) Color.White else MaterialTheme.colorScheme.error, Modifier.weight(0.8f).height(34.dp).padding(horizontal = 10.dp), thin = true)
+                                Spark(q.prices, if (q.changePct >= 0) Color.White else MaterialTheme.colorScheme.error, Modifier.weight(0.8f).height(34.dp).padding(horizontal = 10.dp))
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(price(q.last, symbol), style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"))
                                     Change(q.changePct)
@@ -159,7 +156,7 @@ private fun MarketList(vm: FeedsViewModel, list: List<Pair<String, String>>, onO
                 }
                 item {
                     FilledTonalButton({ adding = true }) { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Text("  Add a coin or stock") }
-                    Quiet("Rupee gold is the world price converted. Shop prices add import duty, GST and making charges.", Modifier.padding(top = 12.dp))
+                    Quiet("Gold follows Tether Gold on Delta, which tracks one ounce. The rupee price is converted from it; shop prices add import duty, GST and making charges.", Modifier.padding(top = 12.dp))
                 }
             }
         }
@@ -174,7 +171,7 @@ private fun MarketList(vm: FeedsViewModel, list: List<Pair<String, String>>, onO
             else if (q.length >= 2 && hits!!.isEmpty()) Quiet("Nothing found yet.")
             hits.orEmpty().forEach { h ->
                 Column(Modifier.fillMaxWidth().clickable { vm.addSymbol(h); adding = false }.padding(vertical = 8.dp)) {
-                    Text(h.name, style = MaterialTheme.typography.titleMedium); Quiet("${h.symbol}  ${h.exchange}")
+                    Text(h.name, style = MaterialTheme.typography.titleMedium); Quiet("${h.symbol.removePrefix("D:")}  ${h.exchange}")
                 }
             }
         }
@@ -183,82 +180,110 @@ private fun MarketList(vm: FeedsViewModel, list: List<Pair<String, String>>, onO
 
 @Composable
 private fun MarketDetail(vm: FeedsViewModel, symbol: String, name: String, onBack: () -> Unit) {
-    var range by rememberSaveable { mutableStateOf(Markets.Range.MONTH) }
-    var scrub by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(symbol, range) { scrub = null; vm.loadChart(symbol, range) }
-    DisposableEffect(Unit) { onDispose { vm.closeChart() } }
-    val state = vm.chart
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back to markets") }
-            Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            TextButton({ vm.removeSymbol(symbol); onBack() }) { Text("Remove") }
-        }
-        val c = state.data
-        if (c == null) {
-            if (state.failed) LoadError("Can't load this chart right now.") { vm.loadChart(symbol, range) }
-            else Box(Modifier.fillMaxWidth().height(320.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-        } else {
-            val s = c.series
-            val i = scrub?.coerceIn(s.prices.indices)
-            Text(price(s.prices[i ?: s.prices.lastIndex], symbol), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.displayMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                val from = s.previousClose ?: s.prices.first()
-                Change(if (i == null) s.changePct else if (from == 0.0) 0.0 else (s.prices[i] - from) / from * 100)
-                val pattern = if (range == Markets.Range.DAY || range == Markets.Range.WEEK) "d MMM, h:mm a" else "d MMM yyyy"
-                Quiet(if (i != null) Instant.ofEpochMilli(s.times[i]).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH))
-                    else (if (c.stale) "Offline, from " else "Updated ") + ago(c.at))
+    val chart: ChartViewModel = viewModel()
+    val density = LocalDensity.current
+    val state = remember(symbol, chart.frame) { ChartState(with(density) { 8.dp.toPx() }) }
+    var showEma by rememberSaveable { mutableStateOf(true) }
+    var asLine by rememberSaveable { mutableStateOf(false) }
+    var full by rememberSaveable { mutableStateOf(false) }
+    // Polls only while this screen is actually visible.
+    LifecycleStartEffect(symbol) {
+        chart.open(symbol, chart.frame)
+        onStopOrDispose { chart.close() }
+    }
+
+    val body: @Composable (Modifier, Boolean) -> Unit = { m, wide ->
+        Column(m) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton({ if (wide) full = false else onBack() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, if (wide) "Leave full screen" else "Back to markets") }
+                Column(Modifier.weight(1f)) {
+                    Text(name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        if (Markets.isDelta(symbol)) "${symbol.drop(2)} perpetual, Delta" + (if (chart.live) "  ·  Live" else "") else "Yahoo, can be delayed",
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (wide) FrameRow(chart, symbol)
+                IconButton({ full = !full }) { Icon(if (wide) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen, if (wide) "Leave full screen" else "Full screen") }
             }
-            LineChart(
-                s.prices, if (s.changePct >= 0) Color.White else MaterialTheme.colorScheme.error,
-                Modifier.fillMaxWidth().height(260.dp).padding(vertical = 16.dp), scrub = i, onScrub = { scrub = it }
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Quiet("Low ${price(s.prices.min(), symbol)}"); Quiet("High ${price(s.prices.max(), symbol)}")
+            val data = chart.candles
+            when {
+                data.isEmpty() && chart.failed -> LoadError("Can't load this chart right now.") { chart.open(symbol, chart.frame) }
+                data.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                else -> {
+                    val c = state.picked?.let(data::getOrNull) ?: data.last()
+                    if (!wide) {
+                        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(price(data.last().close, symbol), style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"))
+                            chart.stats?.let { Change(it.changePct); Quiet("24h") }
+                        }
+                        chart.stats?.let { s ->
+                            Row(Modifier.fillMaxWidth().padding(16.dp, 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Stat("24h high", price(s.high, symbol)); Stat("24h low", price(s.low, symbol))
+                                s.turnoverUsd?.let { Stat("24h volume", compact(it)) }
+                                s.openInterestUsd?.let { Stat("Open interest", compact(it)) }
+                            }
+                        }
+                        FrameRow(chart, symbol, Modifier.padding(horizontal = 12.dp))
+                    }
+                    Text(
+                        "O ${bare(c.open)}  H ${bare(c.high)}  L ${bare(c.low)}  C ${bare(c.close)}  " + "%+.2f%%".format(Locale.ENGLISH, Markets.pct(c.open, c.close)),
+                        Modifier.padding(16.dp, 4.dp), style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                        color = if (c.close >= c.open) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
+                    )
+                    CandleChart(data, chart.frame, state, showEma, asLine, ::bare, chart::loadOlder, Modifier.fillMaxWidth().weight(1f))
+                    if (!wide) Row(Modifier.padding(16.dp, 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Pill(if (asLine) "Line" else "Candles", false) { asLine = !asLine }
+                        Pill("EMA 20, 50", showEma) { showEma = !showEma }
+                        Spacer(Modifier.weight(1f))
+                        TextButton({ vm.removeSymbol(symbol); onBack() }) { Text("Remove") }
+                    }
+                }
             }
         }
-        Pills(Markets.Range.entries, range, { it.label }, Modifier.padding(top = 16.dp)) { range = it }
+    }
+    if (!full) body(Modifier.fillMaxSize(), false)
+    else FullScreen({ full = false }) { body(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout), true) }
+}
+
+@Composable
+private fun FrameRow(chart: ChartViewModel, symbol: String, modifier: Modifier = Modifier) {
+    Row(modifier) {
+        Frame.entries.forEach { f ->
+            val on = f == chart.frame
+            Box(
+                Modifier.height(44.dp).widthIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).selectable(on, role = Role.Tab) { chart.open(symbol, f) }.padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center
+            ) { Text(f.label, style = MaterialTheme.typography.labelLarge, color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline) }
+        }
     }
 }
 
-/** Line with a soft fill. Drag across it to read any point. */
 @Composable
-private fun LineChart(
-    values: List<Double>, color: Color, modifier: Modifier, thin: Boolean = false, scrub: Int? = null, onScrub: ((Int?) -> Unit)? = null
-) {
-    val reveal = remember(values) { Animatable(if (thin) 1f else 0f) }
-    LaunchedEffect(values) { reveal.animateTo(1f, tween(600)) }
-    val haptics = LocalHapticFeedback.current
-    val guide = MaterialTheme.colorScheme.outline
-    val touch = if (onScrub == null) Modifier else Modifier.pointerInput(values) {
-        fun index(x: Float) = (x / size.width * (values.size - 1)).let(Math::round).coerceIn(values.indices)
-        awaitEachGesture {
-            val down = awaitFirstDown()
-            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            onScrub(index(down.position.x))
-            horizontalDrag(down.id) { onScrub(index(it.position.x)); it.consume() }
-            onScrub(null)
-        }
+private fun Stat(label: String, value: String) = Column {
+    Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(value, style = MaterialTheme.typography.labelMedium)
+}
+
+private fun compact(v: Double) = "$" + when {
+    v >= 1e9 -> "%.2fB".format(Locale.ENGLISH, v / 1e9); v >= 1e6 -> "%.1fM".format(Locale.ENGLISH, v / 1e6); else -> "%.0fK".format(Locale.ENGLISH, v / 1e3)
+}
+
+private fun digitsFor(v: Double) = if (v >= 10_000) 0 else if (v >= 1_000) 1 else if (v >= 1) 2 else if (v >= .01) 4 else 7
+private fun bare(v: Double) = "%,.${digitsFor(kotlin.math.abs(v))}f".format(Locale.US, v)
+
+/** Tiny trend line for the list. */
+@Composable
+private fun Spark(values: List<Double>, color: Color, modifier: Modifier) = Canvas(modifier) {
+    if (values.size < 2) return@Canvas
+    val lo = values.min(); val span = (values.max() - lo).takeIf { it > 0 } ?: 1.0
+    val w = 1.5.dp.toPx()
+    val line = Path()
+    values.forEachIndexed { i, v ->
+        val x = size.width * i / (values.size - 1); val y = (size.height - w * 2) * (1 - ((v - lo) / span).toFloat()) + w
+        if (i == 0) line.moveTo(x, y) else line.lineTo(x, y)
     }
-    Canvas(modifier.then(touch)) {
-        if (values.size < 2) return@Canvas
-        val lo = values.min(); val span = (values.max() - lo).takeIf { it > 0 } ?: 1.0
-        val w = (if (thin) 1.5.dp else 2.5.dp).toPx()
-        fun p(i: Int) = Offset(size.width * i / (values.size - 1), (size.height - w * 2) * (1 - ((values[i] - lo) / span).toFloat()) + w)
-        val line = Path().apply { moveTo(p(0).x, p(0).y); for (i in 1..values.lastIndex) lineTo(p(i).x, p(i).y) }
-        clipRect(right = size.width * reveal.value) {
-            if (!thin) drawPath(
-                Path().apply { addPath(line); lineTo(size.width, size.height); lineTo(0f, size.height); close() },
-                Brush.verticalGradient(listOf(color.copy(alpha = .18f), Color.Transparent))
-            )
-            drawPath(line, color, style = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        }
-        if (scrub != null) {
-            val o = p(scrub)
-            drawLine(guide, Offset(o.x, 0f), Offset(o.x, size.height), 1.dp.toPx())
-            drawCircle(color, 6.dp.toPx(), o)
-        }
-    }
+    drawPath(line, color, style = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

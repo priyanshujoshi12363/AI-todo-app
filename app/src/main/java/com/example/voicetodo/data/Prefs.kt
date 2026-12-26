@@ -35,9 +35,10 @@ class Prefs private constructor(context: Context) {
     fun setBreak(until: Long) { sp.edit().putLong("break", until).apply(); breakUntil.value = until }
 
     companion object {
+        /** "D:" means Delta Exchange; the rest are Yahoo Finance symbols. */
         val DEFAULT_WATCHLIST = listOf(
-            "GC=F" to "Gold", "BTC-USD" to "Bitcoin", "ETH-USD" to "Ethereum", "SOL-USD" to "Solana", "BNB-USD" to "BNB",
-            "XRP-USD" to "XRP", "DOGE-USD" to "Dogecoin", "SI=F" to "Silver", "^NSEI" to "Nifty 50", "^BSESN" to "Sensex",
+            "D:XAUTUSD" to "Gold", "D:BTCUSD" to "Bitcoin", "D:ETHUSD" to "Ethereum", "D:SOLUSD" to "Solana", "D:BNBUSD" to "BNB",
+            "D:XRPUSD" to "XRP", "D:DOGEUSD" to "Dogecoin", "D:SILVERUSD" to "Silver", "^NSEI" to "Nifty 50", "^BSESN" to "Sensex",
             "^IXIC" to "Nasdaq", "NVDA" to "Nvidia", "INR=X" to "US dollar in rupees"
         )
         val DEFAULT_TOPICS = listOf(

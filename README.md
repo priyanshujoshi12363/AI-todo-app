@@ -18,6 +18,8 @@ markets, news, breaks and an offline AI. Kotlin and Jetpack Compose. No account,
 - **Voice tasks.** Uses Android speech recognition. "And" starts a new task and a day said once covers them all:
   *"tomorrow I have to finish the deck and practise guitar and call papa at 6 pm"* makes three tasks. Hinglish works too.
 - **Live notification.** Now, next, countdown, progress, open tasks and milestones, with Add task, Speak and Block done.
+- **Charts.** Live candles from 1 minute to 1 week with volume and EMA 20/50. Pinch to zoom, drag to scroll back,
+  hold for exact prices, double tap to return to now, and full screen in landscape.
 - **Breaks.** Fun videos open with a timer, and the phone vibrates when it ends.
 
 ## Build
@@ -44,6 +46,6 @@ Set the app's battery mode to Unrestricted. Xiaomi, Realme, Oppo and Vivo phones
 
 ## Data sources
 
-Yahoo Finance (prices, can be delayed), Google News RSS, YouTube channel feeds and embedded player,
+Delta Exchange India (live candles for coins, gold and silver), Yahoo Finance (indices and stocks, can be delayed), Google News RSS, YouTube channel feeds and embedded player,
 [Lichess puzzle database](https://database.lichess.org/#puzzles) (CC0). These are public feeds without a contract, so
 one may change or stop; the last copy is kept for offline use. Fonts: Bricolage Grotesque and Figtree (OFL).

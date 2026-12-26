@@ -16,9 +16,10 @@ data class Fetched(val text: String, val at: Long, val stale: Boolean)
 object Net {
     private const val AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36"
 
-    suspend fun get(context: Context, url: String, maxAgeMs: Long, force: Boolean = false): Fetched = withContext(Dispatchers.IO) {
+    /** [key] names the cached copy when the address itself changes every time (e.g. contains the current time). */
+    suspend fun get(context: Context, url: String, maxAgeMs: Long, force: Boolean = false, key: String = url): Fetched = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "feeds").apply { mkdirs() }
-        val name = MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).take(16).joinToString("") { "%02x".format(it) }
+        val name = MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).take(16).joinToString("") { "%02x".format(it) }
         val file = File(dir, name)
         val age = System.currentTimeMillis() - file.lastModified()
         if (!force && file.exists() && age in 0..maxAgeMs) return@withContext Fetched(file.readText(), file.lastModified(), false)
@@ -32,6 +33,9 @@ object Net {
             if (file.exists()) Fetched(file.readText(), file.lastModified(), true) else throw e
         }
     }
+
+    /** Straight from the network, for live prices. */
+    suspend fun live(url: String): String = withContext(Dispatchers.IO) { download(url) }
 
     private fun download(url: String): String {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {

@@ -247,6 +247,7 @@ private fun AppRoot(speech: AndroidSpeech, voiceRequests: Int) {
             }
         }
 
+        FullScreenHost()
         AnimatedVisibility(notesOpen, enter = fadeIn() + slideInHorizontally { it / 8 }, exit = fadeOut()) {
             BackHandler { notesOpen = false }
             Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
