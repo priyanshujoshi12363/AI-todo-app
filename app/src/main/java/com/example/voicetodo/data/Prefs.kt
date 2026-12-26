@@ -15,6 +15,19 @@ class Prefs private constructor(context: Context) {
     /** When the current break ends (epoch millis), 0 when not on a break. */
     val breakUntil = MutableStateFlow(sp.getLong("break", 0L))
 
+    /** (symbol, name) pairs on the markets list. */
+    val watchlist = MutableStateFlow(pairs("watchlist", DEFAULT_WATCHLIST))
+    /** (label, search query) pairs for the news tabs. */
+    val newsTopics = MutableStateFlow(pairs("news", DEFAULT_TOPICS))
+
+    private fun pairs(key: String, default: List<Pair<String, String>>): List<Pair<String, String>> =
+        sp.getString(key, null)?.lines()?.mapNotNull { l -> l.split('\t').takeIf { it.size == 2 }?.let { it[0] to it[1] } } ?: default
+    private fun savePairs(key: String, v: List<Pair<String, String>>) =
+        sp.edit().putString(key, v.joinToString("\n") { "${it.first}\t${it.second}" }).apply()
+
+    fun setWatchlist(v: List<Pair<String, String>>) { savePairs("watchlist", v); watchlist.value = v }
+    fun setNewsTopics(v: List<Pair<String, String>>) { savePairs("news", v); newsTopics.value = v }
+
     fun setAlarms(v: Boolean) { sp.edit().putBoolean("alarms", v).apply(); alarmsOn.value = v }
     fun setSchool(v: Boolean) { sp.edit().putBoolean("school", v).apply(); schoolOn.value = v }
     fun setLive(v: Boolean) { sp.edit().putBoolean("live", v).apply(); liveOn.value = v }
@@ -22,6 +35,16 @@ class Prefs private constructor(context: Context) {
     fun setBreak(until: Long) { sp.edit().putLong("break", until).apply(); breakUntil.value = until }
 
     companion object {
+        val DEFAULT_WATCHLIST = listOf(
+            "GC=F" to "Gold", "BTC-USD" to "Bitcoin", "ETH-USD" to "Ethereum", "SOL-USD" to "Solana", "BNB-USD" to "BNB",
+            "XRP-USD" to "XRP", "DOGE-USD" to "Dogecoin", "SI=F" to "Silver", "^NSEI" to "Nifty 50", "^BSESN" to "Sensex",
+            "^IXIC" to "Nasdaq", "NVDA" to "Nvidia", "INR=X" to "US dollar in rupees"
+        )
+        val DEFAULT_TOPICS = listOf(
+            "Gold" to "gold price", "Bitcoin" to "bitcoin crypto", "Stocks" to "indian stock market", "AI" to "artificial intelligence",
+            "Startups" to "startup funding", "Chess" to "chess"
+        )
+
         @Volatile private var INSTANCE: Prefs? = null
         fun get(context: Context): Prefs = INSTANCE ?: synchronized(this) {
             INSTANCE ?: Prefs(context.applicationContext).also { INSTANCE = it }

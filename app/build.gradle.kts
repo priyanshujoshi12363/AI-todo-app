@@ -59,6 +59,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
     implementation("androidx.core:core-ktx:1.13.1")
 
+    // Video thumbnails
+    implementation("io.coil-kt:coil-compose:2.7.0")
+
     // Room (offline database)
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")

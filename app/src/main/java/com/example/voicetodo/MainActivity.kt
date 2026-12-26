@@ -107,6 +107,7 @@ private enum class Tab(val label: String, val icon: ImageVector) {
     TODAY("Today", Icons.Outlined.WbSunny),
     PLAN("Plan", Icons.Outlined.ViewTimeline),
     GOALS("Goals", Icons.Outlined.Flag),
+    EXPLORE("Explore", Icons.Outlined.Explore),
     AI("Ask", Icons.Outlined.AutoAwesome)
 }
 
@@ -117,10 +118,12 @@ private fun AppRoot(speech: AndroidSpeech, voiceRequests: Int) {
     val hub: HubViewModel = viewModel()
     val notesVm: NotesViewModel = viewModel()
     val chatVm: ChatViewModel = viewModel()
+    val feeds: FeedsViewModel = viewModel()
     val todos by vm.todos.collectAsStateWithLifecycle()
 
     var tab by rememberSaveable { mutableStateOf(Tab.TODAY) }
     var planSection by rememberSaveable { mutableIntStateOf(0) }
+    var explore by rememberSaveable { mutableStateOf(Explore.PRACTICE) }
     var notesOpen by rememberSaveable { mutableStateOf(false) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     val screens = rememberSaveableStateHolder()
@@ -230,13 +233,14 @@ private fun AppRoot(speech: AndroidSpeech, voiceRequests: Int) {
                         Tab.TODAY -> TodayScreen(
                             hub, onToggleTask = vm::toggleDone,
                             onOpenPlan = { planSection = it; tab = Tab.PLAN },
-                            onOpenGoals = { tab = Tab.GOALS }, onPractice = {}, onRest = {},
+                            onOpenGoals = { tab = Tab.GOALS }, onPractice = { explore = Explore.PRACTICE; tab = Tab.EXPLORE }, onRest = { feeds.watchTopic = com.example.voicetodo.data.FUN; explore = Explore.WATCH; tab = Tab.EXPLORE },
                             onNotes = { notesOpen = true }, onSettings = { settingsOpen = true }
                         )
                         Tab.PLAN -> PlanScreen(hub, planSection, { planSection = it }, tasks = { mod ->
                             TodoListScreen(todos, vm::toggleDone, vm::delete, vm::update, ::addTasks, mod)
                         })
                         Tab.GOALS -> GoalsScreen(hub)
+                        Tab.EXPLORE -> ExploreScreen(explore, { explore = it })
                         Tab.AI -> ChatScreen(chatVm)
                     }
                 }
