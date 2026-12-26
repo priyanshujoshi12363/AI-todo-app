@@ -1,5 +1,6 @@
 package com.example.voicetodo.ui
 
+import kotlinx.coroutines.flow.MutableStateFlow
 import android.net.Uri
 import android.util.Log
 import com.example.voicetodo.schedule.TimetableGrid
@@ -74,12 +75,20 @@ class HubViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun io(block: suspend () -> Unit) = viewModelScope.launch(Dispatchers.IO) { block() }
 
-    fun saveBlock(b: Block) = io { dao.save(b) }
-    fun deleteBlock(b: Block) = io { dao.deleteBlock(b.id) }
+    /** The timetable as it was before the last change, with a line saying what changed. */
+    data class PlanUndo(val text: String, val kind: Table, val before: List<Block>)
+    val planUndo = MutableStateFlow<PlanUndo?>(null)
+    fun editPlan(kind: Table, text: String?, splitFrom: Long? = null, change: (List<Block>) -> List<Block>) = io {
+        val before = dao.editTable(kind, splitFrom, change)
+        planUndo.value = text?.let { PlanUndo(it, kind, before) }
+    }
+    fun undoPlan() { val u = planUndo.value ?: return; planUndo.value = null; io { dao.replaceTable(u.kind, u.before) } }
+    fun saveBlock(b: Block) = io { planUndo.value = null; dao.save(b) }
     fun toggleBlock(id: Long, day: LocalDate, done: Boolean) = io {
         if (done) dao.log(BlockLog(id, day.toEpochDay())) else dao.unlogBlock(id, day.toEpochDay())
     }
     fun importTable(blocks: List<Block>, replace: Table?) = io {
+        planUndo.value = null
         if (replace != null) dao.clearTable(replace)
         dao.insertBlocks(blocks)
     }
@@ -89,7 +98,7 @@ class HubViewModel(app: Application) : AndroidViewModel(app) {
         catch (e: Exception) { Log.w("Timetable", "Couldn't read the file", e); Result.failure(e) }
     }
     /** Returns the previous school timetable, so it can be put back. */
-    suspend fun replaceSchool(blocks: List<Block>): List<Block> { prefs.setSchool(true); return withContext(Dispatchers.IO) { dao.replaceTable(Table.SCHOOL, blocks) } }
+    suspend fun replaceSchool(blocks: List<Block>): List<Block> { planUndo.value = null; prefs.setSchool(true); return withContext(Dispatchers.IO) { dao.replaceTable(Table.SCHOOL, blocks) } }
     fun restoreSchool(old: List<Block>) = io { dao.replaceTable(Table.SCHOOL, old) }
     fun starterDay() = io { dao.insertBlocks(TimetableImport.parse(Starter.DAY, Table.MY_DAY).blocks) }
 

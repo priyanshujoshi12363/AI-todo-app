@@ -16,6 +16,8 @@ markets, news, breaks and an offline AI. Kotlin and Jetpack Compose. No account,
 - **Timetable upload.** Pick your college timetable as a PDF or photo. It's read on the phone, saved, and every class
   gets a vibration alarm. If labs are split into batches, pick yours. My day shows the hours at school as
   "Thinking and learning".
+- **A different plan every day.** Editing or deleting a block changes only the day you're on, unless you choose all its days.
+  Copy one block, or a whole day, to any other days. Undo puts it back.
 - **Market analysis time.** A vibration at 5 am and 6 pm every day, with gold and coin prices. Change it in Settings.
 - **Advanced problems.** 24 hard questions from how AI and the world work, plus famous ones nobody has solved.
 - **AI facts.** How AI and its hardware work, each with its source and a video search.

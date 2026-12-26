@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.example.voicetodo.data.Block
 import com.example.voicetodo.schedule.TimetableGrid
 
-private val DAY_NAMES = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+val DAY_NAMES = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 /** Reads the chosen file and sets the school timetable straight away. Only asks when the class is split into batches. */
 @Composable

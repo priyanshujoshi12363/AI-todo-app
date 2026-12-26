@@ -1,5 +1,7 @@
 package com.example.voicetodo.data
 
+import com.example.voicetodo.schedule.Schedule.runsOn
+import java.time.LocalDate
 import androidx.room.Transaction
 import androidx.room.Dao
 import androidx.room.Entity
@@ -107,6 +109,24 @@ interface HubDao {
     @Transaction suspend fun replaceTable(kind: Table, blocks: List<Block>): List<Block> {
         val old = blocksNow().filter { it.kind == kind }
         clearTable(kind); insertBlocks(blocks)
+        return old
+    }
+
+    @Insert suspend fun insertBlock(block: Block): Long
+    @Query("SELECT * FROM block_logs WHERE blockId = :id") suspend fun logsOf(id: Long): List<BlockLog>
+    /** Applies [change] to one timetable and returns how it was. A new block split off [splitFrom] keeps that block's ticks. */
+    @Transaction suspend fun editTable(kind: Table, splitFrom: Long? = null, change: (List<Block>) -> List<Block>): List<Block> {
+        val old = blocksNow().filter { it.kind == kind }
+        val new = change(old)
+        val kept = new.map { it.id }.toSet()
+        old.filter { it.id !in kept }.forEach { deleteBlock(it.id) }
+        for (b in new) {
+            if (b.id != 0L) { if (b !in old) save(b) }
+            else {
+                val id = insertBlock(b)
+                if (splitFrom != null) logsOf(splitFrom).filter { runsOn(b.days, LocalDate.ofEpochDay(it.day).dayOfWeek) }.forEach { log(BlockLog(id, it.day)) }
+            }
+        }
         return old
     }
 

@@ -16,12 +16,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -29,6 +31,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,12 +46,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.voicetodo.data.Area
 import com.example.voicetodo.data.Block
-import com.example.voicetodo.data.EVERY_DAY
 import com.example.voicetodo.data.Table
-import com.example.voicetodo.data.WEEKDAYS
+import com.example.voicetodo.schedule.DayEdit
 import com.example.voicetodo.schedule.Schedule
 import com.example.voicetodo.schedule.TimetableImport
 import com.example.voicetodo.ui.theme.color
+import kotlinx.coroutines.delay
 import java.time.LocalDate
 
 @Composable
@@ -75,7 +78,13 @@ private fun TimetableView(hub: HubViewModel, kind: Table, onIdea: () -> Unit, mo
     val today = now.toLocalDate()
     var dow by rememberSaveable { mutableIntStateOf(LocalDate.now().dayOfWeek.value) }
     var editing by rememberEditing<Block>()
+    var copying by rememberEditing<Block>()
+    var copyingDay by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
+    val undo by hub.planUndo.collectAsStateWithLifecycle()
+    LaunchedEffect(undo) { if (undo != null) { delay(12_000); hub.planUndo.value = null } }
+    val dayBit = 1 shl (dow - 1)
+    val dayName = DAY_NAMES[dow - 1]
 
     val blocks = all.filter { it.kind == kind }
     val date = today.plusDays(((dow - today.dayOfWeek.value) + 7L) % 7)
@@ -87,7 +96,7 @@ private fun TimetableView(hub: HubViewModel, kind: Table, onIdea: () -> Unit, mo
         else (Schedule.slotsOn(active, date).filter { it.block.kind == Table.MY_DAY } + listOfNotNull(Schedule.schoolHours(active, date))).sortedBy { it.start }
     }
     val template = Block(title = "", startMin = 9 * 60, endMin = 10 * 60, kind = kind,
-        days = if (kind == Table.SCHOOL) WEEKDAYS else EVERY_DAY, area = if (kind == Table.SCHOOL) Area.SCHOOL else Area.BUILD)
+        days = dayBit, area = if (kind == Table.SCHOOL) Area.SCHOOL else Area.BUILD)
 
     LazyColumn(
         modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 104.dp),
@@ -111,6 +120,24 @@ private fun TimetableView(hub: HubViewModel, kind: Table, onIdea: () -> Unit, mo
                 }
             }
         }
+        undo?.takeIf { it.kind == kind }?.let { u ->
+            item(key = "undo") {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 16.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(u.text, Modifier.weight(1f).padding(vertical = 12.dp), style = MaterialTheme.typography.bodyLarge)
+                    TextButton(hub::undoPlan) { Text("Undo") }
+                }
+            }
+        }
+        if (slots.isNotEmpty()) item(key = "day") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(dayName, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                TextButton({ copyingDay = true }) { Icon(Icons.Outlined.ContentCopy, null, Modifier.size(16.dp)); Text("  Copy day") }
+                TextButton({ hub.editPlan(kind, "$dayName cleared") { DayEdit.clear(it, dayBit) } }) { Text("Clear") }
+            }
+        }
         if (kind == Table.SCHOOL && blocks.isNotEmpty()) item(key = "holiday") {
             SwitchRow("School is on", "Turn off in the holidays to pause these alarms", schoolOn, hub.prefs::setSchool)
         }
@@ -129,7 +156,7 @@ private fun TimetableView(hub: HubViewModel, kind: Table, onIdea: () -> Unit, mo
                 else Button(::choose) { Icon(Icons.Outlined.UploadFile, null, Modifier.size(18.dp)); Text("  Upload timetable") }
             }
         } else if (shown.isEmpty()) item(key = "off") {
-            Quiet("Nothing on this day.", Modifier.padding(vertical = 24.dp))
+            Quiet("Nothing on $dayName. Add a block, or open another day and copy it here.", Modifier.padding(vertical = 24.dp))
         }
         items(shown, key = { it.block.id }) { slot ->
             val b = slot.block
@@ -150,10 +177,11 @@ private fun TimetableView(hub: HubViewModel, kind: Table, onIdea: () -> Unit, mo
                         Text("${clock(b.startMin)} to ${clock(b.endMin)}  ·  " + if (kind == Table.SCHOOL && b.note.isNotBlank()) b.note else duration(b.lengthMin), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (b.vibrate) Icon(Icons.Outlined.Vibration, "Vibrates", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    IconButton({ copying = b }) { Icon(Icons.Outlined.ContentCopy, "Copy ${b.title}", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                     if (kind == Table.MY_DAY && date == today) {
                         val done = b.id in stats?.doneBlocks.orEmpty()
                         Tick(done, "Done: ${b.title}", b.area.color) { hub.toggleBlock(b.id, today, !done) }
-                    } else Spacer(Modifier.width(12.dp))
+                    }
                 }
             }
         }
@@ -173,7 +201,30 @@ private fun TimetableView(hub: HubViewModel, kind: Table, onIdea: () -> Unit, mo
     }
 
     editing?.let { b ->
-        BlockSheet(b, onClose = { editing = null }, onDelete = { hub.deleteBlock(b); editing = null }) { hub.saveBlock(it); editing = null }
+        BlockSheet(
+            b, dayBit, dayName, onClose = { editing = null },
+            onDelete = { onlyDay ->
+                hub.editPlan(kind, "${b.title} deleted" + if (onlyDay) " from $dayName" else "") { DayEdit.remove(it, b.id, if (onlyDay) dayBit else b.days) }
+                editing = null
+            }
+        ) { new, onlyDay ->
+            when {
+                new == b -> {}
+                onlyDay -> hub.editPlan(kind, "Changed on $dayName only", splitFrom = b.id) { DayEdit.changeOn(it, new, dayBit) }
+                else -> hub.saveBlock(new)
+            }
+            editing = null
+        }
+    }
+    copying?.let { b ->
+        CopySheet("Copy ${b.title}", b, 0, onClose = { copying = null }) { to, start, _ ->
+            hub.editPlan(kind, "${b.title} copied") { DayEdit.copyBlock(it, b, to, start) }
+            copying = null
+        }
+    }
+    if (copyingDay) CopySheet("Copy $dayName", null, dayBit, onClose = { copyingDay = false }) { to, _, replace ->
+        hub.editPlan(kind, "$dayName copied") { DayEdit.copyDay(it, dayBit, to, replace) }
+        copyingDay = false
     }
     upload?.let { TimetableSheet(hub, it, onRetry = { upload = null; choose() }) { upload = null } }
     if (importing) ImportSheet(kind, hasExisting = blocks.isNotEmpty(), onClose = { importing = false }) { parsed, replace ->
@@ -223,20 +274,40 @@ fun TimeButton(label: String, min: Int, modifier: Modifier, onPick: (Int) -> Uni
     }
 }
 
+/** Picks the days to copy to. A single [block] can also get another time, a whole day can replace what's there. */
 @Composable
-private fun BlockSheet(block: Block, onClose: () -> Unit, onDelete: () -> Unit, onSave: (Block) -> Unit) {
+private fun CopySheet(title: String, block: Block?, from: Int, onClose: () -> Unit, onCopy: (days: Int, start: Int, replace: Boolean) -> Unit) {
+    var days by remember { mutableIntStateOf(0) }
+    var start by remember { mutableIntStateOf(block?.startMin ?: 0) }
+    var replace by remember { mutableStateOf(true) }
+    Sheet(title, onClose) {
+        Text("Copy to", style = MaterialTheme.typography.titleMedium)
+        DayPicker(days) { days = it and from.inv() }
+        if (block != null) TimeButton("Starts", start, Modifier.fillMaxWidth()) { start = it }
+        else SwitchRow("Replace what's on those days", "Turn off to add to it instead", replace) { replace = it }
+        Button({ onCopy(days, start, replace) }, Modifier.fillMaxWidth().height(50.dp), enabled = days != 0) { Text("Copy") }
+    }
+}
+
+@Composable
+private fun BlockSheet(block: Block, day: Int, dayName: String, onClose: () -> Unit, onDelete: (onlyDay: Boolean) -> Unit, onSave: (Block, onlyDay: Boolean) -> Unit) {
     var b by remember { mutableStateOf(block) }
+    val repeats = block.id != 0L && block.days != day
+    var onlyDay by remember { mutableStateOf(repeats) }
     Sheet(if (block.id == 0L) "New block" else "Edit block", onClose) {
+        if (repeats) {
+            Pills(listOf(true, false), onlyDay, { if (it) "Only $dayName" else "All ${Integer.bitCount(block.days)} days" }) { onlyDay = it; b = b.copy(days = block.days) }
+        }
         Field(b.title, { b = b.copy(title = it) }, "What", placeholder = if (b.kind == Table.SCHOOL) "Physics" else "Startup build session")
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             TimeButton("Starts", b.startMin, Modifier.weight(1f)) { b = b.copy(startMin = it, endMin = (it + b.lengthMin) % 1440) }
             TimeButton("Ends", b.endMin, Modifier.weight(1f)) { b = b.copy(endMin = it) }
         }
-        DayPicker(b.days) { b = b.copy(days = it) }
+        if (!onlyDay) DayPicker(b.days) { b = b.copy(days = it) }
         AreaPicker(b.area) { b = b.copy(area = it) }
         SwitchRow("Vibrate at the start", null, b.vibrate) { b = b.copy(vibrate = it) }
         Field(b.note, { b = b.copy(note = it) }, "Note (shown when it starts)", lines = 2)
-        SaveRow(b.title.isNotBlank() && b.days != 0 && b.startMin != b.endMin, onDelete.takeIf { block.id != 0L }) { onSave(b.copy(title = b.title.trim())) }
+        SaveRow(b.title.isNotBlank() && b.days != 0 && b.startMin != b.endMin, { onDelete(onlyDay) }.takeIf { block.id != 0L }) { onSave(b.copy(title = b.title.trim()), onlyDay) }
     }
 }
 
