@@ -13,12 +13,20 @@ android {
         applicationId = "com.example.voicetodo"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "2.0"
     }
 
     buildTypes {
+        debug {
+            // x86_64 is only for the emulator.
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+        }
         release {
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+            // Personal builds: signed with this PC's debug key so they install over debug builds.
+            // Use a real keystore before publishing anywhere.
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -39,10 +47,6 @@ android {
     }
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
-    }
-    androidResources {
-        // Keep the bundled model uncompressed so it can be copied out quickly.
-        noCompress += "task"
     }
 }
 

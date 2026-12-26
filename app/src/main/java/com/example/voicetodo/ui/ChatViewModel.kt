@@ -2,123 +2,129 @@ package com.example.voicetodo.ui
 
 import android.app.Application
 import android.net.Uri
-import android.os.Handler
-import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.voicetodo.nlp.LlmNlu
-import com.example.voicetodo.nlp.ModelDownloader
+import com.example.voicetodo.data.TodoRepository
+import com.example.voicetodo.nlp.AiModel
+import com.example.voicetodo.nlp.Assistant
+import com.example.voicetodo.nlp.LocalAi
+import com.example.voicetodo.nlp.TodoParser
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-data class ChatMsg(val user: Boolean, val text: String)
+data class ChatMsg(val user: Boolean, val text: String, val needsModel: Boolean = false)
+
+enum class AiState { NONE, LOADING, READY, FAILED }
 
 class ChatViewModel(app: Application) : AndroidViewModel(app) {
-    private val llm = LlmNlu.get(app)
+    private val ai = LocalAi.get(app)
+    private val assistant = Assistant(app)
+    private val todos = TodoRepository(app)
 
-    var available by mutableStateOf(false); private set
-    var loading by mutableStateOf(true); private set
-    var downloading by mutableStateOf(false); private set
-    var progress by mutableStateOf(0); private set
+    var state by mutableStateOf(AiState.NONE); private set
+    var model by mutableStateOf<AiModel?>(null); private set
+    var download by mutableStateOf<LocalAi.Download>(LocalAi.Download.None); private set
+    var importing by mutableStateOf<Int?>(null); private set
+    var error by mutableStateOf<String?>(null); private set
     var messages by mutableStateOf(listOf<ChatMsg>()); private set
     var thinking by mutableStateOf(false); private set
+    private var poll: Job? = null
 
-    init { load() }
+    /** Called when the Ask screen opens: the model takes a lot of memory, so never load it at app start. */
+    fun open() {
+        if (state == AiState.LOADING || state == AiState.READY) return
+        watchDownload()
+        if (ai.installed() != null) load()
+    }
 
-    /** Load the inbuilt Gemma model (copies it out of assets on first run). */
     private fun load() {
-        loading = true
-        viewModelScope.launch(Dispatchers.Default) {
-            val ok = llm.init()
-            withContext(Dispatchers.Main) { available = ok; loading = false }
-        }
-    }
-
-    fun retry() = load()
-
-    /** Download the gated Gemma model (~1 GB) with a HuggingFace token, then load it. */
-    fun enableAi(token: String) {
-        if (downloading) return
-        downloading = true
-        progress = 0
+        state = AiState.LOADING
         viewModelScope.launch {
-            val res = ModelDownloader.download(
-                ModelDownloader.DEFAULT_URL, llm.modelFile(), token.ifBlank { null }
-            ) { p -> progress = p }
-            val loaded = if (res.success) withContext(Dispatchers.Default) { llm.init() } else false
-            downloading = false
-            available = loaded
-            if (!loaded) push(ChatMsg(false, res.error ?: "Couldn't load the model."))
+            val ok = withContext(Dispatchers.Default) { ai.load() }
+            model = ai.loaded
+            state = if (ok) AiState.READY else AiState.FAILED
         }
     }
 
-    /** Import a .task model the user already has (e.g. from AI Edge Gallery / Downloads). */
-    fun importModel(uri: Uri) {
-        if (downloading) return
-        downloading = true
-        progress = 0
-        viewModelScope.launch(Dispatchers.IO) {
-            val ok = runCatching {
-                val dest = llm.modelFile()
-                dest.parentFile?.mkdirs()
-                val resolver = getApplication<Application>().contentResolver
-                val total = resolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
-                resolver.openInputStream(uri)?.use { input ->
-                    dest.outputStream().use { output ->
-                        val buf = ByteArray(1 shl 16)
-                        var read: Int
-                        var done = 0L
-                        var last = -1
-                        while (input.read(buf).also { read = it } >= 0) {
-                            output.write(buf, 0, read)
-                            done += read
-                            if (total > 0) {
-                                val pct = (done * 100 / total).toInt()
-                                if (pct != last) { last = pct; progress = pct }
-                            }
-                        }
-                    }
-                } ?: error("Couldn't open the file")
-                true
-            }.getOrDefault(false)
+    fun getModel(m: AiModel) {
+        error = ai.startDownload(m)
+        if (error == null) watchDownload()
+    }
 
-            val loaded = if (ok) llm.init() else false
-            withContext(Dispatchers.Main) {
-                downloading = false
-                available = loaded
-                if (!loaded) push(ChatMsg(false, "Couldn't load that file. Make sure it's a Gemma .task model."))
+    private fun watchDownload() {
+        poll?.cancel()
+        poll = viewModelScope.launch {
+            while (true) {
+                val d = withContext(Dispatchers.IO) { ai.download() }
+                download = d
+                when (d) {
+                    is LocalAi.Download.Running -> delay(1000)
+                    is LocalAi.Download.Failed -> { error = d.reason; return@launch }
+                    LocalAi.Download.Done -> { withContext(Dispatchers.Default) { ai.close() }; load(); return@launch }
+                    LocalAi.Download.None -> return@launch
+                }
             }
         }
     }
 
-    private val main = Handler(Looper.getMainLooper())
+    fun cancelDownload() { poll?.cancel(); ai.cancelDownload(); download = LocalAi.Download.None }
+
+    fun importModel(uri: Uri) {
+        if (importing != null) return
+        importing = 0; error = null
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) { ai.import(uri) { importing = it } }
+            importing = null
+            if (ok) load() else error = "Couldn't read that file. It should be a .task model."
+        }
+    }
+
+    fun removeModel() = viewModelScope.launch {
+        withContext(Dispatchers.IO) { ai.remove() }
+        model = null; state = AiState.NONE
+    }
 
     fun send(text: String) {
-        val msg = text.trim()
-        if (msg.isEmpty() || !available || thinking) return
-        val history = messages.map { (if (it.user) "user" else "model") to it.text }
-        push(ChatMsg(true, msg))
-        push(ChatMsg(false, ""))   // empty assistant bubble we stream into
+        val q = text.trim()
+        if (q.isEmpty() || thinking) return
+        messages = messages + ChatMsg(true, q)
         thinking = true
-
-        llm.chatStream(
-            message = msg,
-            history = history,
-            onToken = { chunk -> main.post { appendToLast(chunk) } },
-            onDone = { main.post { thinking = false } }
-        )
+        viewModelScope.launch {
+            try { reply(q) } finally { thinking = false }
+        }
     }
 
-    private fun appendToLast(chunk: String) {
-        val list = messages
-        if (list.isEmpty()) return
-        val last = list.last()
-        messages = list.dropLast(1) + last.copy(text = last.text + chunk)
+    private suspend fun reply(q: String) {
+        Assistant.taskRequest(q)?.let { request ->
+            val saved = withContext(Dispatchers.Default) { TodoParser.parseMultiple(request).map { todos.add(it) } }
+            messages = messages + ChatMsg(false, "Added:\n" + saved.joinToString("\n") { t -> "• ${t.title}" + (t.dueAt?.let { ", ${formatDue(it)}" } ?: "") })
+            return
+        }
+        withContext(Dispatchers.Default) { assistant.direct(q) }?.let { messages = messages + ChatMsg(false, it); return }
+        if (state != AiState.READY) {
+            messages = messages + ChatMsg(false, if (state == AiState.LOADING) "The AI is still loading. Try again in a moment." else "I can answer that once the offline AI is on this phone.", needsModel = state != AiState.LOADING)
+            return
+        }
+        // Recent turns only, trimmed, so the prompt fits the smallest model.
+        val history = messages.filter { !it.needsModel && it.text.isNotBlank() }.takeLast(5).map { it.user to it.text.take(500) }.dropWhile { !it.first }
+        messages = messages + ChatMsg(false, "")
+        val raw = StringBuilder()
+        val ok = withContext(Dispatchers.Default) {
+            ai.answer(assistant.systemPrompt(), history) { part ->
+                raw.append(part)
+                val shown = LocalAi.clean(raw.toString())
+                viewModelScope.launch { messages = messages.dropLast(1) + ChatMsg(false, shown) }
+            }
+        }
+        if (raw.isBlank()) messages = messages.dropLast(1) + ChatMsg(false, if (ok) "No answer. Try asking another way." else "The AI ran into a problem. Try a shorter question.")
     }
 
-    private fun push(m: ChatMsg) { messages = messages + m }
+    fun stop() = ai.stop()
+    fun clear() { if (!thinking) messages = emptyList() }
 }

@@ -1,6 +1,5 @@
 package com.example.voicetodo.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -84,7 +83,7 @@ fun NotesScreen(
             ) {
                 Text("No notes yet", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Jot down rough notes — tap ✨ to let AI fix the grammar and format them.",
+                    "Write or dictate ideas. The offline AI can clean them up.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -98,7 +97,6 @@ fun NotesScreen(
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         modifier = Modifier.fillMaxWidth().clickable { editing = note }
                     ) {
                         Text(
@@ -175,7 +173,7 @@ private fun NoteEditor(
         }
         if (!aiAvailable) {
             Text(
-                "Add the Gemma model to enable AI improve (see README).",
+                "Download the offline AI in Ask to improve notes.",
                 Modifier.padding(top = 6.dp),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant

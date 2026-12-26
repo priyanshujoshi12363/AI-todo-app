@@ -241,7 +241,7 @@ private fun AppRoot(speech: AndroidSpeech, voiceRequests: Int) {
                         })
                         Tab.GOALS -> GoalsScreen(hub)
                         Tab.EXPLORE -> ExploreScreen(explore, { explore = it })
-                        Tab.AI -> ChatScreen(chatVm)
+                        Tab.AI -> ChatScreen(chatVm, onDictate = ::startVoice)
                     }
                 }
             }

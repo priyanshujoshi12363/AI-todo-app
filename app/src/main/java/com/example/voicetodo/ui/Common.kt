@@ -94,7 +94,7 @@ fun Panel(
     padding: Dp = 16.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Surface(shape = RoundedCornerShape(20.dp), color = color, modifier = modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(20.dp), color = color, contentColor = MaterialTheme.colorScheme.onSurface, modifier = modifier.fillMaxWidth()) {
         Column((if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(padding), content = content)
     }
 }
