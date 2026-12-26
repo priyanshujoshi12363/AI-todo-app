@@ -81,11 +81,15 @@ class HubViewModel(app: Application) : AndroidViewModel(app) {
 
     fun saveGoal(g: Goal) = io { dao.save(g) }
     fun deleteGoal(g: Goal) = io { dao.deleteMilestonesOf(g.id); dao.deleteGoal(g.id) }
-    fun addGoal(g: Goal, steps: List<String>) = io {
+    fun addGoal(g: Goal, steps: List<String>) = io { insertGoal(g, steps) }
+    private suspend fun insertGoal(g: Goal, steps: List<String>) {
         val id = dao.insert(g)
         dao.insertMilestones(steps.mapIndexed { i, t -> Milestone(goalId = id, title = t, position = i) })
     }
-    fun starterGoals(picked: List<Starter.GoalSeed>) = picked.forEach { addGoal(it.goal.copy(createdAt = System.currentTimeMillis()), it.steps) }
+    fun starterGoals(picked: List<Starter.GoalSeed>) = io {
+        val now = System.currentTimeMillis()
+        picked.forEachIndexed { i, s -> insertGoal(s.goal.copy(createdAt = now + i), s.steps) }
+    }
     fun saveMilestone(m: Milestone) = io { dao.save(m) }
     fun toggleMilestone(m: Milestone) = saveMilestone(m.copy(doneAt = if (m.doneAt == null) System.currentTimeMillis() else null))
     fun deleteMilestone(m: Milestone) = io { dao.deleteMilestone(m.id) }

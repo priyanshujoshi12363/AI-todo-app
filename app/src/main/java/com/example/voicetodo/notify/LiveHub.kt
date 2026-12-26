@@ -142,7 +142,6 @@ object LiveHub {
             if (current != null && nextText != null) add(nextText)
             add(summary)
             if (stats.openTasks.isNotEmpty()) {
-                add("")
                 stats.openTasks.take(4).forEach { t ->
                     val time = t.dueAt?.let {
                         Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).format(hm) + "  "
@@ -153,7 +152,6 @@ object LiveHub {
             }
             if (stats.habitsLeft.isNotEmpty()) add("Habits left: " + stats.habitsLeft.joinToString(", "))
             if (stats.goals.isNotEmpty()) {
-                add("")
                 stats.goals.take(4).forEach { g ->
                     add("${g.title}  ${g.done}/${g.total}" + (g.next?.let { "  → $it" } ?: ""))
                 }
@@ -169,7 +167,7 @@ object LiveHub {
 
         val b = NotificationCompat.Builder(context, NotificationHelper.QUICK_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat)
-            .setColor(0xFFB56A00.toInt())
+            .setColor(0xFF2A2A2F.toInt())
             .setContentTitle(title)
             .setContentText(justAdded?.let { "Added: $it" } ?: summary)
             .setStyle(NotificationCompat.BigTextStyle().bigText(lines.joinToString("\n")))
@@ -197,7 +195,7 @@ object LiveHub {
         val main = slots.maxBy { if (it.block.kind == Table.SCHOOL) 1 else 0 }
         val text = listOf("Until ${main.end.format(hm)}", main.block.note).filter { it.isNotBlank() }.joinToString("\n")
         val n = NotificationCompat.Builder(context, NotificationHelper.BLOCK_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat).setColor(0xFFB56A00.toInt())
+            .setSmallIcon(R.drawable.ic_stat).setColor(0xFF2A2A2F.toInt())
             .setContentTitle("Start: ${slots.map { it.block.title }.distinct().joinToString(" + ")}")
             .setContentText(text.replace("\n", " · "))
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
@@ -216,7 +214,7 @@ object LiveHub {
 
     fun announceBreakOver(context: Context) {
         val n = NotificationCompat.Builder(context, NotificationHelper.BLOCK_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat).setColor(0xFFB56A00.toInt())
+            .setSmallIcon(R.drawable.ic_stat).setColor(0xFF2A2A2F.toInt())
             .setContentTitle("Break's over").setContentText("Back to the plan.")
             .setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_ALARM)
             .setAutoCancel(true).setContentIntent(openApp(context, 36))

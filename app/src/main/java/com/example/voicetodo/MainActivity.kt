@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -71,7 +72,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(bars, bars)
         super.onCreate(savedInstanceState)
         speech = AndroidSpeech(applicationContext)
         // Contacts, calls and SMS are asked for only when a task needs them.
@@ -104,6 +106,7 @@ class MainActivity : ComponentActivity() {
 private enum class Tab(val label: String, val icon: ImageVector) {
     TODAY("Today", Icons.Outlined.WbSunny),
     PLAN("Plan", Icons.Outlined.ViewTimeline),
+    GOALS("Goals", Icons.Outlined.Flag),
     AI("Ask", Icons.Outlined.AutoAwesome)
 }
 
@@ -227,12 +230,13 @@ private fun AppRoot(speech: AndroidSpeech, voiceRequests: Int) {
                         Tab.TODAY -> TodayScreen(
                             hub, onToggleTask = vm::toggleDone,
                             onOpenPlan = { planSection = it; tab = Tab.PLAN },
-                            onOpenGoals = {}, onPractice = {}, onRest = {},
+                            onOpenGoals = { tab = Tab.GOALS }, onPractice = {}, onRest = {},
                             onNotes = { notesOpen = true }, onSettings = { settingsOpen = true }
                         )
                         Tab.PLAN -> PlanScreen(hub, planSection, { planSection = it }, tasks = { mod ->
                             TodoListScreen(todos, vm::toggleDone, vm::delete, vm::update, ::addTasks, mod)
                         })
+                        Tab.GOALS -> GoalsScreen(hub)
                         Tab.AI -> ChatScreen(chatVm)
                     }
                 }

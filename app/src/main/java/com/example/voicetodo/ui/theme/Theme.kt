@@ -1,13 +1,10 @@
 package com.example.voicetodo.ui.theme
 
 import android.app.Activity
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
@@ -22,40 +19,26 @@ import androidx.core.view.WindowCompat
 import com.example.voicetodo.R
 import com.example.voicetodo.data.Area
 
-// Night sky over a ridge at first light: ink-navy ground, one marigold sun.
-private val Marigold = Color(0xFFFFB42E)
-private val Amber = Color(0xFFAD5A00)
+// ---- Black, white and gray only. Always dark. ----
+private val Ink = Color(0xFF111114)
+private val Snow = Color(0xFFFFFFFF)
 
-private val LightColors = lightColorScheme(
-    primary = Amber, onPrimary = Color.White,
-    primaryContainer = Color(0xFFFFE3B0), onPrimaryContainer = Color(0xFF3F2400),
-    secondary = Color(0xFF40506E), onSecondary = Color.White,
-    secondaryContainer = Color(0xFFDFE5F0), onSecondaryContainer = Color(0xFF18233A),
-    background = Color(0xFFF2F4F8), onBackground = Color(0xFF131C2E),
-    surface = Color(0xFFFFFFFF), onSurface = Color(0xFF131C2E),
-    surfaceVariant = Color(0xFFE7EBF2), onSurfaceVariant = Color(0xFF56627A),
-    surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White,
-    surfaceContainer = Color(0xFFFFFFFF), surfaceContainerHigh = Color(0xFFF7F8FB),
-    surfaceContainerHighest = Color(0xFFE7EBF2),
-    outline = Color(0xFF97A2B8), outlineVariant = Color(0xFFDCE1EB),
-    inverseSurface = Color(0xFF1F2C46), inverseOnSurface = Color(0xFFEDF1F9), inversePrimary = Marigold,
-    error = Color(0xFFB3352B), onError = Color.White,
-)
-
-private val DarkColors = darkColorScheme(
-    primary = Marigold, onPrimary = Color(0xFF2B1900),
-    primaryContainer = Color(0xFF4A3208), onPrimaryContainer = Color(0xFFFFDFA6),
-    secondary = Color(0xFFB4C1DB), onSecondary = Color(0xFF18233A),
-    secondaryContainer = Color(0xFF26344F), onSecondaryContainer = Color(0xFFDCE5F7),
-    background = Color(0xFF0D1524), onBackground = Color(0xFFEDF1F9),
-    surface = Color(0xFF152036), onSurface = Color(0xFFEDF1F9),
-    surfaceVariant = Color(0xFF1F2C46), onSurfaceVariant = Color(0xFF9FACC6),
-    surfaceContainerLowest = Color(0xFF0D1524), surfaceContainerLow = Color(0xFF152036),
-    surfaceContainer = Color(0xFF152036), surfaceContainerHigh = Color(0xFF1B2741),
-    surfaceContainerHighest = Color(0xFF1F2C46),
-    outline = Color(0xFF55648A), outlineVariant = Color(0xFF25334F),
-    inverseSurface = Color(0xFFDCE5F7), inverseOnSurface = Color(0xFF131C2E), inversePrimary = Amber,
-    error = Color(0xFFFF8A78), onError = Color(0xFF3B0A05),
+private val AppColors = darkColorScheme(
+    primary = Snow, onPrimary = Ink,
+    primaryContainer = Snow, onPrimaryContainer = Ink,
+    secondary = Color(0xFFCACACF), onSecondary = Ink,
+    secondaryContainer = Color(0xFF2A2A2F), onSecondaryContainer = Snow,
+    tertiary = Color(0xFFCACACF), onTertiary = Ink,
+    background = Color(0xFF0B0B0D), onBackground = Snow,
+    surface = Color(0xFF161619), onSurface = Snow,
+    surfaceVariant = Color(0xFF232327), onSurfaceVariant = Color(0xFFA6A6AE),
+    surfaceTint = Color(0xFF161619),
+    surfaceContainerLowest = Color(0xFF0B0B0D), surfaceContainerLow = Color(0xFF161619),
+    surfaceContainer = Color(0xFF161619), surfaceContainerHigh = Color(0xFF1D1D21),
+    surfaceContainerHighest = Color(0xFF232327),
+    inverseSurface = Color(0xFF2E2E33), inverseOnSurface = Snow, inversePrimary = Snow,
+    outline = Color(0xFF5A5A62), outlineVariant = Color(0xFF2A2A2E),
+    error = Color(0xFFE57373), onError = Ink,
 )
 
 @OptIn(ExperimentalTextApi::class)
@@ -81,34 +64,28 @@ private val AppTypography = Typography(
     labelSmall = TextStyle(fontFamily = Body, fontWeight = FontWeight.Medium, fontSize = 11.sp, fontFeatureSettings = "tnum"),
 )
 
-/** One colour per kind of time, used on blocks, goals and the day ribbon alike. */
+/** One shade per kind of time, used on blocks, goals and the day ribbon alike. Work is brightest, rest recedes. */
 val Area.color: Color
-    @Composable @ReadOnlyComposable get() {
-        val dark = MaterialTheme.colorScheme.background == DarkColors.background
-        return when (this) {
-            Area.BUILD -> if (dark) Marigold else Color(0xFFD98200)
-            Area.SCHOOL -> if (dark) Color(0xFF7AAEFF) else Color(0xFF2F6FD6)
-            Area.STUDY -> if (dark) Color(0xFF6FD6E0) else Color(0xFF0E8794)
-            Area.SKILL -> if (dark) Color(0xFFC7A6FF) else Color(0xFF7B4FD0)
-            Area.HEALTH -> if (dark) Color(0xFF74D99A) else Color(0xFF23854B)
-            Area.REST -> if (dark) Color(0xFFFF9C80) else Color(0xFFD4532E)
-            Area.OTHER -> if (dark) Color(0xFF93A2C2) else Color(0xFF64728F)
-        }
+    get() = when (this) {
+        Area.BUILD -> Color(0xFFFFFFFF)
+        Area.STUDY -> Color(0xFFD2D2D8)
+        Area.SCHOOL -> Color(0xFFB0B0B8)
+        Area.SKILL -> Color(0xFF94949C)
+        Area.HEALTH -> Color(0xFF7C7C85)
+        Area.OTHER -> Color(0xFF66666E)
+        Area.REST -> Color(0xFF515158)
     }
 
-val rise: Color @Composable @ReadOnlyComposable get() = Area.HEALTH.color
-val fall: Color @Composable @ReadOnlyComposable get() = MaterialTheme.colorScheme.error
-
 @Composable
-fun VoiceTodoTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+fun VoiceTodoTheme(content: @Composable () -> Unit) {
     val view = LocalView.current
     SideEffect {
         (view.context as? Activity)?.window?.let {
             WindowCompat.getInsetsController(it, view).apply {
-                isAppearanceLightStatusBars = !darkTheme
-                isAppearanceLightNavigationBars = !darkTheme
+                isAppearanceLightStatusBars = false
+                isAppearanceLightNavigationBars = false
             }
         }
     }
-    MaterialTheme(colorScheme = if (darkTheme) DarkColors else LightColors, typography = AppTypography, content = content)
+    MaterialTheme(colorScheme = AppColors, typography = AppTypography, content = content)
 }
