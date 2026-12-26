@@ -1,5 +1,8 @@
 package com.example.voicetodo.notify
 
+import com.example.voicetodo.net.Markets
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -41,6 +44,7 @@ object LiveHub {
     private const val LIVE_ID = NotificationHelper.QUICK_NOTIF_ID
     private const val BLOCK_ID = 900001
     private const val BREAK_ID = 900002
+    private const val MARKET_ID = 900003
     private val hm = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
     private val lock = Mutex()
     private var lastAdded: Pair<String, Long>? = null
@@ -57,6 +61,7 @@ object LiveHub {
         val blocks = active(AppDatabase.get(app).hubDao().blocksNow(), prefs.schoolOn.value)
         val now = LocalDateTime.now()
         armNext(app, blocks, now, prefs.alarmsOn.value)
+        armMarket(app, now)
         if (justAdded != null) lastAdded = justAdded to System.currentTimeMillis()
         val added = lastAdded?.takeIf { System.currentTimeMillis() - it.second < 5_000 }?.first
         if (prefs.liveOn.value) showLive(app, blocks, now, added)
@@ -87,6 +92,46 @@ object LiveHub {
         }
     }
 
+    /** Runs on its own alarm, so it works even with an empty timetable. */
+    private fun armMarket(context: Context, now: LocalDateTime) {
+        val prefs = Prefs.get(context)
+        val intent = Intent(context, BlockReceiver::class.java).setAction(BlockReceiver.MARKET)
+        if (!prefs.marketOn.value) {
+            context.getSystemService<AlarmManager>()?.cancel(PendingIntent.getBroadcast(context, 37, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            return
+        }
+        val at = millis(Schedule.nextDaily(prefs.marketTimes.value, now))
+        arm(context, 37, intent.putExtra(BlockReceiver.EXTRA_AT, at), at, loud = true)
+    }
+
+    fun announceMarket(context: Context, prices: String?) {
+        val n = NotificationCompat.Builder(context, NotificationHelper.BLOCK_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat).setColor(0xFF2A2A2F.toInt())
+            .setContentTitle("Market analysis time").setContentText(prices ?: "Check gold, Bitcoin and your charts.")
+            .setStyle(NotificationCompat.BigTextStyle().bigText(prices ?: "Check gold, Bitcoin and your charts."))
+            .setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setOnlyAlertOnce(prices != null).setAutoCancel(true)
+            .setContentIntent(openApp(context, 38, markets = true))
+            .setDeleteIntent(broadcast(context, BlockReceiver.STOP, 35))
+            .addAction(R.drawable.ic_check, "Stop buzzing", broadcast(context, BlockReceiver.STOP, 35))
+            .build()
+        context.getSystemService<NotificationManager>()?.notify(MARKET_ID, n)
+    }
+
+    /** "Gold $3,626 (+0.1%)" for the top of the watchlist, or null when offline. */
+    suspend fun marketLine(context: Context): String? = runCatching {
+        withTimeoutOrNull(9_000) {
+            val top = Prefs.get(context).watchlist.value.take(4)
+            val board = Markets.board(context, top.map { it.first }, force = true)
+            top.mapNotNull { (symbol, name) ->
+                board.quotes[symbol]?.let { q ->
+                    val sign = if (Markets.isDelta(symbol)) "$" else ""
+                    String.format(Locale.US, if (q.last >= 1000) "%s $sign%,.0f (%+.1f%%)" else "%s $sign%,.2f (%+.1f%%)", name, q.last, q.changePct)
+                }
+            }.joinToString("\n").ifEmpty { null }
+        }
+    }.getOrNull()
+
     fun startBreak(context: Context, minutes: Int) {
         val until = System.currentTimeMillis() + minutes * 60_000L
         Prefs.get(context).setBreak(until)
@@ -104,12 +149,12 @@ object LiveHub {
 
     // --- notifications ---
 
-    private fun openApp(context: Context, code: Int, voice: Boolean = false): PendingIntent =
+    private fun openApp(context: Context, code: Int, voice: Boolean = false, markets: Boolean = false): PendingIntent =
         PendingIntent.getActivity(
             context, code,
             Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                .putExtra(MainActivity.EXTRA_VOICE, voice),
+                .putExtra(MainActivity.EXTRA_VOICE, voice).putExtra(MainActivity.EXTRA_MARKETS, markets),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
@@ -123,7 +168,7 @@ object LiveHub {
 
     private suspend fun showLive(context: Context, blocks: List<Block>, now: LocalDateTime, justAdded: String?) {
         val stats = DayStats.load(context, blocks, now.toLocalDate())
-        val current = Schedule.nowAt(blocks, now)
+        val current = Schedule.current(blocks, now)
         val next = Schedule.nextAfter(blocks, now)
 
         val nextText = next?.let {
@@ -182,7 +227,7 @@ object LiveHub {
         if (current != null) {
             // The system ticks this every second without the app running.
             b.setWhen(millis(current.end)).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
-            if (current.block.kind == Table.MY_DAY && current.block.id !in stats.doneBlocks) {
+            if (current.block.id > 0 && current.block.kind == Table.MY_DAY && current.block.id !in stats.doneBlocks) {
                 b.addAction(R.drawable.ic_check, "Block done",
                     broadcast(context, BlockReceiver.DONE, 34, current.block.id, current.date.toEpochDay()))
             }
@@ -225,7 +270,7 @@ object LiveHub {
     }
 
     fun dismissAlerts(context: Context) {
-        context.getSystemService<NotificationManager>()?.run { cancel(BLOCK_ID); cancel(BREAK_ID) }
+        context.getSystemService<NotificationManager>()?.run { cancel(BLOCK_ID); cancel(BREAK_ID); cancel(MARKET_ID) }
     }
 }
 
@@ -243,6 +288,17 @@ class BlockReceiver : BroadcastReceiver() {
                         val id = intent.getLongExtra(EXTRA_BLOCK, -1)
                         if (id > 0) AppDatabase.get(app).hubDao().log(BlockLog(id, intent.getLongExtra(EXTRA_DAY, 0)))
                         LiveHub.refresh(app)
+                    }
+                    MARKET -> {
+                        val late = System.currentTimeMillis() - intent.getLongExtra(EXTRA_AT, 0)
+                        LiveHub.refresh(app) // arms the next one
+                        if (late in -5_000..60 * 60_000L) coroutineScope {
+                            LiveHub.announceMarket(app, null)
+                            val s = Prefs.get(app).buzzSeconds.value
+                            Buzzer.buzz(app, s)
+                            launch { LiveHub.marketLine(app)?.let { LiveHub.announceMarket(app, it) } }
+                            delay(s * 1000L + 300)
+                        }
                     }
                     BREAK_OVER -> {
                         Prefs.get(app).setBreak(0)
@@ -278,6 +334,7 @@ class BlockReceiver : BroadcastReceiver() {
         const val STOP = "com.example.voicetodo.STOP"
         const val DONE = "com.example.voicetodo.DONE"
         const val BREAK_OVER = "com.example.voicetodo.BREAK_OVER"
+        const val MARKET = "com.example.voicetodo.MARKET"
         const val EXTRA_AT = "at"
         const val EXTRA_BLOCK = "block"
         const val EXTRA_DAY = "day"

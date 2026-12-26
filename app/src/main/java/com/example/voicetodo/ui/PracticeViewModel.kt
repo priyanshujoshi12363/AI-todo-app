@@ -1,5 +1,6 @@
 package com.example.voicetodo.ui
 
+import com.example.voicetodo.practice.Frontier
 import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +56,10 @@ class PracticeViewModel(app: Application) : AndroidViewModel(app) {
             if (!sp.getBoolean("problems", false)) {
                 if (dao.problemCount() == 0) dao.insertProblems(ProblemBank.ALL)
                 sp.edit().putBoolean("problems", true).apply()
+            }
+            if (!sp.getBoolean("advanced", false)) {
+                dao.insertProblems(Frontier.ALL)
+                sp.edit().putBoolean("advanced", true).apply()
             }
         }
     }

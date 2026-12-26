@@ -1,5 +1,7 @@
 package com.example.voicetodo.ui
 
+import android.util.Log
+import kotlinx.coroutines.Job
 import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -36,7 +38,7 @@ class FeedsViewModel(app: Application) : AndroidViewModel(app) {
         set(get().copy(busy = true, failed = false))
         try { set(Load(withContext(Dispatchers.Default) { block() })) }
         catch (e: CancellationException) { throw e }
-        catch (e: Exception) { set(get().copy(busy = false, failed = true)) }
+        catch (e: Exception) { Log.w("Feeds", "Couldn't load", e); set(get().copy(busy = false, failed = true)) }
     }
 
     // --- markets ---
@@ -85,6 +87,18 @@ class FeedsViewModel(app: Application) : AndroidViewModel(app) {
                 (0 until (ok.maxOfOrNull { it.size } ?: 0)).flatMap { i -> ok.mapNotNull { it.getOrNull(i) }.sortedByDescending { it.at } }
             }
         }
+    }
+
+    /** What's typed, and the search being shown (blank when browsing channels). */
+    var searchText by mutableStateOf("")
+    var searched by mutableStateOf(""); private set
+    var found by mutableStateOf(Load<List<YouTube.Video>>()); private set
+    private var searchJob: Job? = null
+    fun search(query: String) {
+        val q = query.trim()
+        searchJob?.cancel()
+        searchText = q; searched = q; found = Load()
+        if (q.isNotEmpty()) searchJob = viewModelScope.launch { attempt({ found }, { found = it }) { YouTube.search(getApplication(), q) } }
     }
 
     suspend fun addChannel(input: String, topic: String): String? = try {

@@ -29,7 +29,7 @@ class Assistant(private val context: Context) {
         val blocks = LiveHub.active(db.hubDao().blocksNow(), Prefs.get(context).schoolOn.value)
         val now = LocalDateTime.now()
         return Snapshot(
-            now, Schedule.slotsOn(blocks, now.toLocalDate()), Schedule.nowAt(blocks, now), Schedule.nextAfter(blocks, now),
+            now, Schedule.slotsOn(blocks, now.toLocalDate()), Schedule.current(blocks, now), Schedule.nextAfter(blocks, now),
             DayStats.load(context, blocks, now.toLocalDate()), Schedule.slotsOn(blocks, now.toLocalDate().plusDays(1)), db.todoDao().all()
         )
     }

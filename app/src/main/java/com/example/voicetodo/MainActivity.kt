@@ -1,5 +1,6 @@
 package com.example.voicetodo
 
+import com.example.voicetodo.notify.Buzzer
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -66,6 +67,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var speech: AndroidSpeech
     /** Counts "Speak" taps from the notification so each one starts the mic once. */
     private var voiceRequests by mutableIntStateOf(0)
+    private var marketRequests by mutableIntStateOf(0)
 
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         lifecycleScope.launch(Dispatchers.Default) { LiveHub.refresh(applicationContext) }
@@ -81,7 +83,7 @@ class MainActivity : ComponentActivity() {
             askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         if (savedInstanceState == null) takeVoice(intent)
-        setContent { VoiceTodoTheme { AppRoot(speech, voiceRequests) } }
+        setContent { VoiceTodoTheme { AppRoot(speech, voiceRequests, marketRequests) } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -91,6 +93,7 @@ class MainActivity : ComponentActivity() {
 
     private fun takeVoice(intent: Intent?) {
         if (intent?.getBooleanExtra(EXTRA_VOICE, false) == true) voiceRequests++
+        if (intent?.getBooleanExtra(EXTRA_MARKETS, false) == true) { marketRequests++; Buzzer.stop(this) }
     }
 
     private fun granted(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
@@ -100,7 +103,7 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    companion object { const val EXTRA_VOICE = "voice" }
+    companion object { const val EXTRA_VOICE = "voice"; const val EXTRA_MARKETS = "markets" }
 }
 
 private enum class Tab(val label: String, val icon: ImageVector) {
@@ -112,7 +115,7 @@ private enum class Tab(val label: String, val icon: ImageVector) {
 }
 
 @Composable
-private fun AppRoot(speech: AndroidSpeech, voiceRequests: Int) {
+private fun AppRoot(speech: AndroidSpeech, voiceRequests: Int, marketRequests: Int) {
     val context = LocalContext.current
     val vm: TodoViewModel = viewModel()
     val hub: HubViewModel = viewModel()
@@ -192,6 +195,11 @@ private fun AppRoot(speech: AndroidSpeech, voiceRequests: Int) {
         if (voiceRequests > handledVoice && voice.ready) { handledVoice = voiceRequests; startVoice(::addTasks) }
     }
 
+    var handledMarkets by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(marketRequests) {
+        if (marketRequests > handledMarkets) { handledMarkets = marketRequests; notesOpen = false; explore = Explore.MARKETS; tab = Tab.EXPLORE }
+    }
+
     BackHandler(tab != Tab.TODAY) { tab = Tab.TODAY }
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -238,7 +246,7 @@ private fun AppRoot(speech: AndroidSpeech, voiceRequests: Int) {
                         )
                         Tab.PLAN -> PlanScreen(hub, planSection, { planSection = it }, tasks = { mod ->
                             TodoListScreen(todos, vm::toggleDone, vm::delete, vm::update, ::addTasks, mod)
-                        })
+                        }, onIdea = { notesOpen = true })
                         Tab.GOALS -> GoalsScreen(hub)
                         Tab.EXPLORE -> ExploreScreen(explore, { explore = it })
                         Tab.AI -> ChatScreen(chatVm, onDictate = ::startVoice)

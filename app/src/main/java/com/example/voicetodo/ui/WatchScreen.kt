@@ -1,5 +1,11 @@
 package com.example.voicetodo.ui
 
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.pm.ActivityInfo
@@ -83,7 +89,19 @@ fun WatchScreen(vm: FeedsViewModel, practice: PracticeViewModel, onPractice: () 
 
     Column(Modifier.fillMaxSize()) {
         playing?.let { v ->
-            key(v.id) { Player(v) { playing = null } }
+            key(v.id) { Player(v, onRelated = { vm.search(v.title) }) { playing = null } }
+        }
+        val focus = LocalFocusManager.current
+        OutlinedTextField(
+            vm.searchText, { vm.searchText = it }, Modifier.fillMaxWidth().padding(16.dp, 0.dp, 16.dp, 8.dp), singleLine = true,
+            placeholder = { Text("Search videos") }, shape = RoundedCornerShape(24.dp), leadingIcon = { Icon(Icons.Rounded.Search, null) },
+            trailingIcon = { if (vm.searchText.isNotEmpty() || vm.searched.isNotEmpty()) IconButton({ vm.search(""); focus.clearFocus() }) { Icon(Icons.Rounded.Close, "Clear search") } },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions { vm.search(vm.searchText); focus.clearFocus() }
+        )
+        if (vm.searched.isNotEmpty()) {
+            BackHandler(playing == null) { vm.search("") }
+            VideoList(vm.found, "No videos found. Try other words.", { vm.search(vm.searched) }) { playing = it }
+            return@Column
         }
         Row(Modifier.padding(start = 16.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Pills(topics, topic, { it }, Modifier.weight(1f)) { vm.watchTopic = it }
@@ -94,24 +112,7 @@ fun WatchScreen(vm: FeedsViewModel, practice: PracticeViewModel, onPractice: () 
 
         val state = vm.videos[topic] ?: Load()
         PullToRefreshBox(state.busy && state.data != null, { vm.loadVideos(topic, mine, force = true) }) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                val videos = state.data
-                when {
-                    videos == null && state.failed -> item { LoadError("Can't load videos. Check your connection.") { vm.loadVideos(topic, mine, force = true) } }
-                    videos == null -> item { Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
-                    videos.isEmpty() -> item { Quiet("No videos here yet. Add a channel with Edit.") }
-                    else -> items(videos, key = { it.id }) { v ->
-                        Column(Modifier.clip(RoundedCornerShape(16.dp)).clickable { playing = v }) {
-                            AsyncImage(
-                                v.thumb, null, Modifier.fillMaxWidth().aspectRatio(16 / 9f).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
-                                contentScale = ContentScale.Crop
-                            )
-                            Text(v.title, Modifier.padding(4.dp, 10.dp, 4.dp, 2.dp), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Quiet("${v.channel}  ·  ${ago(v.at)}", Modifier.padding(horizontal = 4.dp))
-                        }
-                    }
-                }
-            }
+            VideoList(state, "No videos here yet. Add a channel with Edit.", { vm.loadVideos(topic, mine, force = true) }) { playing = it }
         }
     }
 
@@ -134,6 +135,28 @@ fun WatchScreen(vm: FeedsViewModel, practice: PracticeViewModel, onPractice: () 
             SaveRow(link.isNotBlank() && name.isNotBlank() && !busy, null) {
                 busy = true
                 scope.launch { error = vm.addChannel(link, name.trim()); busy = false; if (error == null) { vm.watchTopic = name.trim(); editing = false } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VideoList(state: Load<List<YouTube.Video>>, empty: String, onRetry: () -> Unit, onPlay: (YouTube.Video) -> Unit) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        val videos = state.data
+        when {
+            videos == null && state.failed -> item { LoadError("Can't load videos. Check your connection.", onRetry) }
+            videos == null -> item { Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() } }
+            videos.isEmpty() -> item { Quiet(empty) }
+            else -> items(videos, key = { it.id }) { v ->
+                Column(Modifier.clip(RoundedCornerShape(16.dp)).clickable { onPlay(v) }) {
+                    AsyncImage(
+                        v.thumb, null, Modifier.fillMaxWidth().aspectRatio(16 / 9f).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+                        contentScale = ContentScale.Crop
+                    )
+                    Text(v.title, Modifier.padding(4.dp, 10.dp, 4.dp, 2.dp), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Quiet(if (v.at > 0) "${v.channel}  ·  ${ago(v.at)}" else v.channel, Modifier.padding(horizontal = 4.dp))
+                }
             }
         }
     }
@@ -170,7 +193,7 @@ private fun BreakBar(until: Long, onEnd: () -> Unit) {
 /** YouTube's own embedded player, with full-screen support. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun Player(video: YouTube.Video, onClose: () -> Unit) {
+private fun Player(video: YouTube.Video, onRelated: () -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     val activity = context as? Activity
     var fullscreen by remember { mutableStateOf<Pair<View, WebChromeClient.CustomViewCallback>?>(null) }
@@ -237,6 +260,7 @@ private fun Player(video: YouTube.Video, onClose: () -> Unit) {
         )
         Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(video.title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            TextButton(onRelated) { Text("Related") }
             TextButton({ openLink(context, "https://www.youtube.com/watch?v=${video.id}") }) { Text("YouTube") }
             IconButton(onClose) { Icon(Icons.Rounded.Close, "Close video") }
         }

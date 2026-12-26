@@ -94,7 +94,7 @@ fun TodayScreen(
         val s = stats ?: return@LazyColumn
 
         item(key = "now") {
-            NowPanel(blocks, s.doneBlocks, minute, onOpenPlan = { onOpenPlan(0) }) { slot ->
+            NowPanel(blocks, s.doneBlocks, minute, onOpenPlan = { onOpenPlan(0) }, onIdea = onNotes) { slot ->
                 hub.toggleBlock(slot.block.id, slot.date, true)
             }
         }
@@ -182,11 +182,11 @@ private fun Shortcut(icon: ImageVector, title: String, sub: String, modifier: Mo
 
 @Composable
 private fun NowPanel(
-    blocks: List<Block>, done: Set<Long>, minute: LocalDateTime, onOpenPlan: () -> Unit, onDone: (Slot) -> Unit
+    blocks: List<Block>, done: Set<Long>, minute: LocalDateTime, onOpenPlan: () -> Unit, onIdea: () -> Unit, onDone: (Slot) -> Unit
 ) {
     val tick = rememberNow()
     // Recompose the panel only when the block changes; the clock text reads the tick itself.
-    val current by remember(blocks) { derivedStateOf { Schedule.nowAt(blocks, tick.value) } }
+    val current by remember(blocks) { derivedStateOf { Schedule.current(blocks, tick.value) } }
     val next by remember(blocks) { derivedStateOf { Schedule.nextAfter(blocks, tick.value) } }
 
     Panel(onClick = onOpenPlan, padding = 20.dp) {
@@ -206,7 +206,8 @@ private fun NowPanel(
                 CountdownRing(slot) { tick.value }
             }
             if (slot.block.note.isNotBlank()) Quiet(slot.block.note, Modifier.padding(top = 6.dp))
-            AnimatedVisibility(slot.block.kind == Table.MY_DAY && slot.block.id !in done) {
+            if (slot.block.id < 0) FilledTonalButton(onIdea, Modifier.padding(top = 12.dp)) { Text("Write an idea") }
+            AnimatedVisibility(slot.block.id > 0 && slot.block.kind == Table.MY_DAY && slot.block.id !in done) {
                 FilledTonalButton({ onDone(slot) }, Modifier.padding(top = 12.dp)) { Text("Mark done") }
             }
         } else {

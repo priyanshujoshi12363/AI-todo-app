@@ -1,5 +1,12 @@
 package com.example.voicetodo.ui
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.UploadFile
+import com.example.voicetodo.schedule.Slot
 import android.app.TimePickerDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -47,17 +54,20 @@ import java.time.LocalDate
 @Composable
 fun PlanScreen(
     hub: HubViewModel, section: Int, onSection: (Int) -> Unit,
-    tasks: @Composable (Modifier) -> Unit, modifier: Modifier = Modifier
+    tasks: @Composable (Modifier) -> Unit, onIdea: () -> Unit, modifier: Modifier = Modifier
 ) {
     Column(modifier.fillMaxSize()) {
         Pills(listOf(0, 1, 2), section, { listOf("My day", "School", "Tasks")[it] }, Modifier.padding(16.dp, 12.dp, 16.dp, 8.dp), onSection)
         if (section == 2) tasks(Modifier.weight(1f))
-        else TimetableView(hub, if (section == 0) Table.MY_DAY else Table.SCHOOL, Modifier.weight(1f))
+        else TimetableView(hub, if (section == 0) Table.MY_DAY else Table.SCHOOL, onIdea, Modifier.weight(1f))
     }
 }
 
 @Composable
-private fun TimetableView(hub: HubViewModel, kind: Table, modifier: Modifier) {
+private fun TimetableView(hub: HubViewModel, kind: Table, onIdea: () -> Unit, modifier: Modifier) {
+    var upload by rememberSaveable { mutableStateOf<Uri?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) upload = it }
+    fun choose() = picker.launch(arrayOf("application/pdf", "image/*"))
     val all by hub.blocks.collectAsStateWithLifecycle()
     val stats by hub.stats.collectAsStateWithLifecycle()
     val schoolOn by hub.prefs.schoolOn.collectAsStateWithLifecycle()
@@ -70,6 +80,12 @@ private fun TimetableView(hub: HubViewModel, kind: Table, modifier: Modifier) {
     val blocks = all.filter { it.kind == kind }
     val date = today.plusDays(((dow - today.dayOfWeek.value) + 7L) % 7)
     val slots = Schedule.slotsOn(blocks, date)
+    val active by hub.activeBlocks.collectAsStateWithLifecycle()
+    // School shows the timetable alone. My day shows the hours at school as one stretch.
+    val shown = remember(slots, active, date, kind) {
+        if (kind == Table.SCHOOL) slots
+        else (Schedule.slotsOn(active, date).filter { it.block.kind == Table.MY_DAY } + listOfNotNull(Schedule.schoolHours(active, date))).sortedBy { it.start }
+    }
     val template = Block(title = "", startMin = 9 * 60, endMin = 10 * 60, kind = kind,
         days = if (kind == Table.SCHOOL) WEEKDAYS else EVERY_DAY, area = if (kind == Table.SCHOOL) Area.SCHOOL else Area.BUILD)
 
@@ -105,18 +121,20 @@ private fun TimetableView(hub: HubViewModel, kind: Table, modifier: Modifier) {
                     style = MaterialTheme.typography.headlineSmall
                 )
                 Quiet(
-                    if (kind == Table.SCHOOL) "Paste it as text or add periods one by one. You'll get a vibration at the start of each period."
+                    if (kind == Table.SCHOOL) "Upload the PDF or a photo of it. Your phone then vibrates at the start of each class, and My day shows that time as thinking and learning."
                     else "Each block can vibrate when it starts. Begin with a ready-made founder's day and change anything.",
                     Modifier.padding(vertical = 8.dp)
                 )
                 if (kind == Table.MY_DAY) Button({ hub.starterDay() }) { Text("Use the starter day") }
+                else Button(::choose) { Icon(Icons.Outlined.UploadFile, null, Modifier.size(18.dp)); Text("  Upload timetable") }
             }
-        } else if (slots.isEmpty()) item(key = "off") {
+        } else if (shown.isEmpty()) item(key = "off") {
             Quiet("Nothing on this day.", Modifier.padding(vertical = 24.dp))
         }
-        items(slots, key = { it.block.id }) { slot ->
+        items(shown, key = { it.block.id }) { slot ->
             val b = slot.block
             val live = date == today && slot.contains(now)
+            if (b.id < 0) { LearningRow(slot, live, onIdea); return@items }
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = if (live) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
@@ -129,7 +147,7 @@ private fun TimetableView(hub: HubViewModel, kind: Table, modifier: Modifier) {
                     Box(Modifier.width(5.dp).fillMaxHeight().clip(CircleShape).background(b.area.color))
                     Column(Modifier.weight(1f).padding(start = 12.dp).heightIn(min = 44.dp), verticalArrangement = Arrangement.Center) {
                         Text(b.title, style = MaterialTheme.typography.titleMedium)
-                        Text("${clock(b.startMin)} to ${clock(b.endMin)}  ·  ${duration(b.lengthMin)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("${clock(b.startMin)} to ${clock(b.endMin)}  ·  " + if (kind == Table.SCHOOL && b.note.isNotBlank()) b.note else duration(b.lengthMin), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (b.vibrate) Icon(Icons.Outlined.Vibration, "Vibrates", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (kind == Table.MY_DAY && date == today) {
@@ -140,6 +158,9 @@ private fun TimetableView(hub: HubViewModel, kind: Table, modifier: Modifier) {
             }
         }
         item(key = "add") {
+            if (kind == Table.SCHOOL && blocks.isNotEmpty()) FilledTonalButton(::choose, Modifier.padding(top = 8.dp)) {
+                Icon(Icons.Outlined.UploadFile, null, Modifier.size(18.dp)); Text("  Upload a new timetable")
+            }
             Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FilledTonalButton({ editing = template.copy(startMin = slots.lastOrNull()?.block?.endMin?.takeIf { it in 1..1379 } ?: 540).let { it.copy(endMin = it.startMin + 60) } }) {
                     Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Text(if (kind == Table.SCHOOL) "  Add period" else "  Add block")
@@ -154,8 +175,26 @@ private fun TimetableView(hub: HubViewModel, kind: Table, modifier: Modifier) {
     editing?.let { b ->
         BlockSheet(b, onClose = { editing = null }, onDelete = { hub.deleteBlock(b); editing = null }) { hub.saveBlock(it); editing = null }
     }
+    upload?.let { TimetableSheet(hub, it, onRetry = { upload = null; choose() }) { upload = null } }
     if (importing) ImportSheet(kind, hasExisting = blocks.isNotEmpty(), onClose = { importing = false }) { parsed, replace ->
         hub.importTable(parsed, if (replace) kind else null); importing = false
+    }
+}
+
+/** Hours at school, used for thinking and learning. Tapping it opens the notes to write the idea down. */
+@Composable
+private fun LearningRow(slot: Slot, live: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).border(1.dp, if (live) scheme.primary else scheme.outlineVariant, RoundedCornerShape(16.dp))
+            .clickable(onClickLabel = "Write an idea", onClick = onClick).padding(14.dp, 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Outlined.Lightbulb, null, Modifier.size(20.dp), tint = scheme.onSurfaceVariant)
+        Column(Modifier.padding(start = 12.dp)) {
+            Text(slot.block.title, style = MaterialTheme.typography.titleSmall)
+            Text("${clock(slot.block.startMin)} to ${clock(slot.block.endMin)}  ·  ${duration(slot.block.lengthMin)}", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -174,7 +213,7 @@ fun SwitchRow(title: String, sub: String?, checked: Boolean, onChange: (Boolean)
 }
 
 @Composable
-private fun TimeButton(label: String, min: Int, modifier: Modifier, onPick: (Int) -> Unit) {
+fun TimeButton(label: String, min: Int, modifier: Modifier, onPick: (Int) -> Unit) {
     val context = LocalContext.current
     Panel(modifier, onClick = {
         TimePickerDialog(context, { _, h, m -> onPick(h * 60 + m) }, min / 60 % 24, min % 60, false).show()

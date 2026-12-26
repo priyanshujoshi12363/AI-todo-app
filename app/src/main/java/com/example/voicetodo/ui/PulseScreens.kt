@@ -335,7 +335,7 @@ fun NewsScreen(vm: FeedsViewModel, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun StoryRow(s: News.Story, onClick: () -> Unit) {
+fun StoryRow(s: News.Story, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(top = 14.dp)) {
         Text(s.title, style = MaterialTheme.typography.titleMedium)
         Quiet("${s.source}  ·  ${ago(s.at)}", Modifier.padding(top = 4.dp, bottom = 14.dp))

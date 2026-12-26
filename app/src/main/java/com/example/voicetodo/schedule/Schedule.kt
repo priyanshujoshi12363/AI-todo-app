@@ -1,5 +1,6 @@
 package com.example.voicetodo.schedule
 
+import com.example.voicetodo.data.Area
 import com.example.voicetodo.data.Block
 import com.example.voicetodo.data.Table
 import java.time.DayOfWeek
@@ -17,8 +18,12 @@ data class Slot(val block: Block, val date: LocalDate) {
 object Schedule {
     fun runsOn(days: Int, dow: DayOfWeek) = days and (1 shl (dow.value - 1)) != 0
 
-    fun slotsOn(blocks: List<Block>, date: LocalDate): List<Slot> =
-        blocks.filter { runsOn(it.days, date.dayOfWeek) }.map { Slot(it, date) }.sortedBy { it.start }
+    /** Real classes replace a general "School" block from My day on the days they happen. */
+    fun slotsOn(blocks: List<Block>, date: LocalDate): List<Slot> {
+        val today = blocks.filter { runsOn(it.days, date.dayOfWeek) }
+        val classes = today.any { it.kind == Table.SCHOOL }
+        return today.filter { !(classes && it.kind == Table.MY_DAY && it.area == Area.SCHOOL) }.map { Slot(it, date) }.sortedBy { it.start }
+    }
 
     /** What should be happening right now. A school period is more specific than a "School" block, so it wins. */
     fun nowAt(blocks: List<Block>, now: LocalDateTime): Slot? =
@@ -30,6 +35,23 @@ object Schedule {
         (0L..7L).firstNotNullOfOrNull { d ->
             slotsOn(blocks, now.toLocalDate().plusDays(d)).firstOrNull { it.start.isAfter(now) }
         }
+
+    /** The whole time spent at school on a day, from the first class to the last. In My day it's time to think and learn. */
+    fun schoolHours(blocks: List<Block>, date: LocalDate): Slot? {
+        val classes = slotsOn(blocks, date).filter { it.block.kind == Table.SCHOOL }
+        if (classes.isEmpty()) return null
+        val start = classes.minOf { it.block.startMin }; val end = classes.maxOf { it.block.startMin + it.block.lengthMin }
+        return Slot(Block(id = -1, title = LEARNING, startMin = start, endMin = end % 1440, area = Area.STUDY, vibrate = false), date)
+    }
+
+    const val LEARNING = "Thinking and learning"
+
+    /** [nowAt], with the breaks between classes counted as thinking and learning. */
+    fun current(blocks: List<Block>, now: LocalDateTime): Slot? =
+        nowAt(blocks, now) ?: schoolHours(blocks, now.toLocalDate())?.takeIf { it.contains(now) }
+
+    fun nextDaily(minutes: List<Int>, now: LocalDateTime): LocalDateTime =
+        (0L..1L).flatMap { d -> minutes.map { now.toLocalDate().plusDays(d).atStartOfDay().plusMinutes(it.toLong()) } }.filter { it.isAfter(now) }.min()
 
     /** The next moment anything changes: a start, an end, or midnight (when the day's progress resets). */
     fun nextBoundary(blocks: List<Block>, now: LocalDateTime): LocalDateTime {

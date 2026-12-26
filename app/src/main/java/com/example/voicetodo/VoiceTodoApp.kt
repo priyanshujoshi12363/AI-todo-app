@@ -27,7 +27,7 @@ class VoiceTodoApp : Application() {
         scope.launch {
             merge(
                 db.todoDao().observeAll(), hub.blocks(), hub.blockLogs(0), hub.goals(), hub.milestones(),
-                hub.habits(), hub.habitLogs(), prefs.alarmsOn, prefs.schoolOn, prefs.liveOn
+                hub.habits(), hub.habitLogs(), prefs.alarmsOn, prefs.schoolOn, prefs.liveOn, prefs.marketOn, prefs.marketTimes
             ).debounce(300).collect { runCatching { LiveHub.refresh(this@VoiceTodoApp) } }
         }
     }

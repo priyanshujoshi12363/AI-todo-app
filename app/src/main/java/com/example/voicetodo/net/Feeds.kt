@@ -1,5 +1,8 @@
 package com.example.voicetodo.net
 
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
 import android.content.Context
 import android.net.Uri
 import android.text.Html
@@ -45,6 +48,30 @@ object YouTube {
         }.filter { it.id.matches(Regex("[\\w-]{11}")) }
         // Full videos only, unless a channel posts nothing but Shorts.
         return all.filter { !it.short }.ifEmpty { all }
+    }
+
+    /** Results of YouTube's own search page. */
+    suspend fun search(context: Context, query: String): List<Video> {
+        val html = Net.get(context, "https://www.youtube.com/results?search_query=${Uri.encode(query)}", 60 * MIN, agent = Net.DESKTOP).text
+        // The data sits in one of two layouts, and YouTube switches between them.
+        val from = html.indexOf("{\"responseContext\"", listOf("var ytInitialData = ", "id=\"yt-initial-data\"").maxOf { html.indexOf(it) }.coerceAtLeast(0))
+        if (from < 0) throw IOException("No results found on the page")
+        val out = ArrayList<Video>()
+        fun walk(o: Any?) {
+            when (o) {
+                is JSONObject -> {
+                    o.optJSONObject("videoRenderer")?.let { v ->
+                        fun text(k: String) = v.optJSONObject(k)?.let { t -> t.optString("simpleText").ifEmpty { t.optJSONArray("runs")?.let { r -> (0 until r.length()).joinToString("") { r.getJSONObject(it).optString("text") } } } }.orEmpty()
+                        val info = listOf(text("ownerText"), text("lengthText"), text("publishedTimeText")).filter { it.isNotEmpty() }
+                        out += Video(v.optString("videoId"), text("title"), info.joinToString("  ·  "), 0, false)
+                    }
+                    o.keys().forEach { walk(o.opt(it)) }
+                }
+                is JSONArray -> for (i in 0 until o.length()) walk(o.opt(i))
+            }
+        }
+        walk(JSONTokener(html.substring(from)).nextValue())
+        return out.filter { it.id.matches(Regex("[\\w-]{11}")) && it.title.isNotBlank() }.distinctBy { it.id }
     }
 
     /** Accepts a channel link, an @handle or a raw channel ID. Returns (id, name). */

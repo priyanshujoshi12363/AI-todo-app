@@ -1,5 +1,6 @@
 package com.example.voicetodo.ui
 
+import com.example.voicetodo.practice.Frontier
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -44,12 +45,12 @@ fun PracticeScreen(vm: PracticeViewModel, modifier: Modifier = Modifier) {
     val today by vm.solvedToday.collectAsStateWithLifecycle()
     Column(modifier.fillMaxSize()) {
         Row(Modifier.padding(16.dp, 0.dp, 16.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Pills(listOf(0, 1, 2), section, { listOf("Chess", "Maths", "AI")[it] }, Modifier.weight(1f)) { section = it }
-            Quiet("$today solved today")
+            Pills(listOf(0, 1, 2, 3), section, { listOf("Chess", "Maths", "AI", "Advanced")[it] }, Modifier.weight(1f)) { section = it }
+            Quiet("$today today")
         }
         when (section) {
             0 -> ChessTrainer(vm)
-            else -> ProblemList(vm, if (section == 1) ProblemKind.MATH else ProblemKind.AI)
+            else -> ProblemList(vm, ProblemKind.entries[section - 1])
         }
     }
 }
@@ -115,7 +116,23 @@ private fun ProblemList(vm: PracticeViewModel, kind: ProblemKind) {
         }
         item(key = "all") { SectionTitle("All problems") { Quiet("${list.count { it.solvedAt != null }} of ${list.size} solved") } }
         items(list.filter { it.id != daily }.sortedBy { it.solvedAt != null }, key = { it.id }) { p ->
-            ProblemCard(p, DIFFICULTY[(p.difficulty - 1).coerceIn(0, 2)], open == p.id, vm, { editing = p }) { open = if (open == p.id) null else p.id }
+            ProblemCard(p, if (kind == ProblemKind.ADVANCED) "AI and the real world" else DIFFICULTY[(p.difficulty - 1).coerceIn(0, 2)], open == p.id, vm, { editing = p }) { open = if (open == p.id) null else p.id }
+        }
+        if (kind == ProblemKind.ADVANCED) {
+            item(key = "unsolved") { SectionTitle("Nobody has solved these") }
+            items(Frontier.UNSOLVED, key = { it.title }) { u ->
+                var more by rememberSaveable(u.title) { mutableStateOf(false) }
+                Panel(onClick = { more = !more }) {
+                    Text(u.title, style = MaterialTheme.typography.titleLarge)
+                    Text(u.question, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyLarge)
+                    AnimatedVisibility(more) {
+                        Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Why it matters: ${u.matters}", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Start here: ${u.start}", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
         }
         item(key = "add") {
             FilledTonalButton({ editing = Problem(kind = kind, title = "", question = "") }) {

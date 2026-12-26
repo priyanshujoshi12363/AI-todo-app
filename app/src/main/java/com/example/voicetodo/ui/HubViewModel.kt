@@ -1,5 +1,11 @@
 package com.example.voicetodo.ui
 
+import android.net.Uri
+import android.util.Log
+import com.example.voicetodo.schedule.TimetableGrid
+import com.example.voicetodo.schedule.TimetableReader
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withContext
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -44,7 +50,7 @@ class HubViewModel(app: Application) : AndroidViewModel(app) {
 
     private data class Core(val date: LocalDate, val blocks: List<Block>, val logs: List<BlockLog>, val habits: List<Habit>, val habitLogs: List<HabitLog>)
 
-    private val core = combine(today, dao.blocks(), blockLogs, dao.habits(), dao.habitLogs(), ::Core)
+    private val core = combine(today, combine(dao.blocks(), prefs.schoolOn) { b, on -> LiveHub.active(b, on) }, blockLogs, dao.habits(), dao.habitLogs(), ::Core)
 
     /** null until the first load, so the UI doesn't flash an empty state. */
     val stats: StateFlow<DayStats?> = combine(core, todoDao.observeAll(), dao.goals(), dao.milestones()) { c, t, g, m ->
@@ -77,6 +83,14 @@ class HubViewModel(app: Application) : AndroidViewModel(app) {
         if (replace != null) dao.clearTable(replace)
         dao.insertBlocks(blocks)
     }
+    suspend fun readTimetable(uri: Uri): Result<TimetableGrid.Result> = withContext(Dispatchers.Default) {
+        try { Result.success(TimetableReader.read(getApplication(), uri)) }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { Log.w("Timetable", "Couldn't read the file", e); Result.failure(e) }
+    }
+    /** Returns the previous school timetable, so it can be put back. */
+    suspend fun replaceSchool(blocks: List<Block>): List<Block> { prefs.setSchool(true); return withContext(Dispatchers.IO) { dao.replaceTable(Table.SCHOOL, blocks) } }
+    fun restoreSchool(old: List<Block>) = io { dao.replaceTable(Table.SCHOOL, old) }
     fun starterDay() = io { dao.insertBlocks(TimetableImport.parse(Starter.DAY, Table.MY_DAY).blocks) }
 
     fun saveGoal(g: Goal) = io { dao.save(g) }

@@ -1,5 +1,6 @@
 package com.example.voicetodo.data
 
+import androidx.room.Transaction
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.Insert
@@ -73,7 +74,7 @@ data class Habit(
 @Entity(tableName = "habit_logs", primaryKeys = ["habitId", "day"])
 data class HabitLog(val habitId: Long, val day: Long)
 
-enum class ProblemKind { MATH, AI }
+enum class ProblemKind { MATH, AI, ADVANCED }
 
 @Entity(tableName = "problems")
 data class Problem(
@@ -103,6 +104,11 @@ interface HubDao {
     @Insert suspend fun insertBlocks(blocks: List<Block>)
     @Query("DELETE FROM blocks WHERE id = :id") suspend fun deleteBlock(id: Long)
     @Query("DELETE FROM blocks WHERE kind = :kind") suspend fun clearTable(kind: Table)
+    @Transaction suspend fun replaceTable(kind: Table, blocks: List<Block>): List<Block> {
+        val old = blocksNow().filter { it.kind == kind }
+        clearTable(kind); insertBlocks(blocks)
+        return old
+    }
 
     @Query("SELECT * FROM block_logs WHERE day >= :since") fun blockLogs(since: Long): Flow<List<BlockLog>>
     @Query("SELECT * FROM block_logs WHERE day = :day") suspend fun blockLogsOn(day: Long): List<BlockLog>

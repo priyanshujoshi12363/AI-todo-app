@@ -13,8 +13,8 @@ android {
         applicationId = "com.example.voicetodo"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "2.0"
+        versionCode = 3
+        versionName = "2.1"
     }
 
     buildTypes {
@@ -73,6 +73,10 @@ dependencies {
 
     // MediaPipe / LiteRT — on-device Gemma LLM for offline understanding
     implementation("com.google.mediapipe:tasks-genai:0.10.35")
+
+    // Reading a timetable from a PDF (exact text) or a photo (on-device recognition, model included)
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     implementation("androidx.compose.ui:ui-tooling-preview")

@@ -12,6 +12,9 @@ class Prefs private constructor(context: Context) {
     val schoolOn = MutableStateFlow(sp.getBoolean("school", true))
     val liveOn = MutableStateFlow(sp.getBoolean("live", true))
     val buzzSeconds = MutableStateFlow(sp.getInt("buzz", 10))
+    /** Daily market analysis reminders, minutes from midnight. */
+    val marketOn = MutableStateFlow(sp.getBoolean("market", true))
+    val marketTimes = MutableStateFlow(sp.getString("marketTimes", null)?.split(",")?.mapNotNull(String::toIntOrNull)?.takeIf { it.size == 2 } ?: listOf(5 * 60, 18 * 60))
     /** When the current break ends (epoch millis), 0 when not on a break. */
     val breakUntil = MutableStateFlow(sp.getLong("break", 0L))
 
@@ -31,6 +34,8 @@ class Prefs private constructor(context: Context) {
     fun setAlarms(v: Boolean) { sp.edit().putBoolean("alarms", v).apply(); alarmsOn.value = v }
     fun setSchool(v: Boolean) { sp.edit().putBoolean("school", v).apply(); schoolOn.value = v }
     fun setLive(v: Boolean) { sp.edit().putBoolean("live", v).apply(); liveOn.value = v }
+    fun setMarket(v: Boolean) { sp.edit().putBoolean("market", v).apply(); marketOn.value = v }
+    fun setMarketTimes(v: List<Int>) { sp.edit().putString("marketTimes", v.joinToString(",")).apply(); marketTimes.value = v }
     fun setBuzz(v: Int) { sp.edit().putInt("buzz", v).apply(); buzzSeconds.value = v }
     fun setBreak(until: Long) { sp.edit().putLong("break", until).apply(); breakUntil.value = until }
 

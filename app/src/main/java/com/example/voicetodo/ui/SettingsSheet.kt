@@ -1,5 +1,6 @@
 package com.example.voicetodo.ui
 
+import androidx.compose.ui.Modifier
 import android.app.AlarmManager
 import android.content.Intent
 import android.net.Uri
@@ -25,6 +26,8 @@ fun SettingsSheet(prefs: Prefs, onClose: () -> Unit) {
     val context = LocalContext.current
     val alarms by prefs.alarmsOn.collectAsStateWithLifecycle()
     val school by prefs.schoolOn.collectAsStateWithLifecycle()
+    val market by prefs.marketOn.collectAsStateWithLifecycle()
+    val times by prefs.marketTimes.collectAsStateWithLifecycle()
     val live by prefs.liveOn.collectAsStateWithLifecycle()
     val buzz by prefs.buzzSeconds.collectAsStateWithLifecycle()
     fun open(action: String, withPackage: Boolean = true) = runCatching {
@@ -38,6 +41,12 @@ fun SettingsSheet(prefs: Prefs, onClose: () -> Unit) {
             listOf(3, 10, 20, 30).forEach { s -> Pill("$s s", s == buzz) { prefs.setBuzz(s); Buzzer.buzz(context, 2) } }
         }
         SwitchRow("School is on", "Turn off in the holidays", school, prefs::setSchool)
+        SwitchRow("Market analysis reminders", "Every day, with gold and Bitcoin prices", market, prefs::setMarket)
+        if (market) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            times.forEachIndexed { i, t ->
+                TimeButton(if (i == 0) "First" else "Second", t, Modifier.weight(1f)) { v -> prefs.setMarketTimes(times.mapIndexed { j, x -> if (j == i) v else x }) }
+            }
+        }
         SwitchRow("Live plan in notifications", "Now, next, tasks and milestones", live, prefs::setLive)
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
