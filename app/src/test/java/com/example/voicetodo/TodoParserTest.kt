@@ -125,4 +125,42 @@ class TodoParserTest {
         assertNull(todos[0].dueAt)
         assertEquals(ActionType.NONE, todos[0].actionType)
     }
+
+    private fun dayOf(ms: Long?) =
+        Instant.ofEpochMilli(ms!!).atZone(ZoneId.systemDefault()).toLocalDate()
+
+    @Test
+    fun andSplitsAnyTwoTasks_andSharesTheDay() {
+        val todos = TodoParser.parseMultiple("tomorrow i have to pitch deck work and guitar", now)
+        assertEquals(listOf("Pitch deck work", "Guitar"), todos.map { it.title })
+        assertTrue(todos.all { dayOf(it.dueAt) == now.toLocalDate().plusDays(1) })
+    }
+
+    @Test
+    fun leadingTimeIsShared_ownTimeWins() {
+        val todos = TodoParser.parseMultiple("tomorrow at 6 pm study maths and physics and call papa at 8 pm", now)
+        assertEquals(listOf("Study maths", "Study physics", "Call Papa"), todos.map { it.title })
+        assertEquals(listOf(18, 18, 20), todos.map { hourOf(it.dueAt) })
+        assertTrue(todos.all { dayOf(it.dueAt) == now.toLocalDate().plusDays(1) })
+    }
+
+    @Test
+    fun hinglishAurSplits() {
+        val todos = TodoParser.parseMultiple("kal homework aur chess", now)
+        assertEquals(listOf("Homework", "Chess"), todos.map { it.title })
+    }
+
+    @Test
+    fun relativeTime() {
+        val t = TodoParser.parse("in twenty minutes check the oven", now)
+        assertEquals(now.plusMinutes(20).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), t.dueAt)
+        assertEquals("Check oven", t.title)
+    }
+
+    @Test
+    fun nextMondayIsNotASeparator() {
+        val todos = TodoParser.parseMultiple("submit the form next monday", now)
+        assertEquals(1, todos.size)
+        assertEquals("Submit form", todos[0].title)
+    }
 }

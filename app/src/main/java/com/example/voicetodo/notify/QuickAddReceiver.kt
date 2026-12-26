@@ -28,9 +28,8 @@ class QuickAddReceiver : BroadcastReceiver() {
                     added = if (todos.size == 1) todos.first().title else "${todos.size} tasks"
                 }
             } finally {
-                // Re-post so the notification stays and confirms what was added.
-                NotificationHelper.showQuickAdd(appContext, added)
-                pending.finish()
+                // Re-post so the notification confirms what was added and drops the reply spinner.
+                try { LiveHub.refresh(appContext, added) } finally { pending.finish() }
             }
         }
     }

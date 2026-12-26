@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Base theme; Compose drives the real colors. This just keeps the splash/window sane. -->
-    <style name="Theme.VoiceTodo" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- Compose drives the real colors; this keeps the launch window the same shade so nothing flashes. -->
+    <style name="Theme.VoiceTodo" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
 </resources>

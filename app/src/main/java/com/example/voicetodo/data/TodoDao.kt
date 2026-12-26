@@ -15,6 +15,9 @@ interface TodoDao {
     @Query("SELECT * FROM todos WHERE dueAt IS NOT NULL")
     suspend fun withReminders(): List<Todo>
 
+    @Query("SELECT * FROM todos ORDER BY dueAt IS NULL, dueAt ASC, createdAt DESC")
+    suspend fun all(): List<Todo>
+
     @Query("SELECT * FROM todos WHERE id = :id")
     suspend fun byId(id: Long): Todo?
 

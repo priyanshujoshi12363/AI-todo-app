@@ -51,6 +51,13 @@ class ReminderScheduler(private val context: Context) {
         )
 
     companion object {
+        /** The next occurrence after [dueAt] that is still in the future, or null for one-off tasks. */
+        fun rollForward(dueAt: Long, recurrence: Recurrence, now: Long): Long? {
+            var next = nextOccurrence(dueAt, recurrence) ?: return null
+            while (next <= now) next = nextOccurrence(next, recurrence) ?: return null
+            return next
+        }
+
         fun nextOccurrence(dueAt: Long, recurrence: Recurrence): Long? = when (recurrence) {
             Recurrence.DAILY -> dueAt + 24L * 60 * 60 * 1000
             Recurrence.WEEKLY -> dueAt + 7L * 24 * 60 * 60 * 1000

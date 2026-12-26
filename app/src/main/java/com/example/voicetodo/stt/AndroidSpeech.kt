@@ -30,10 +30,8 @@ class AndroidSpeech(
     /** Must be called on the main thread. */
     fun init(callbacks: Callbacks) {
         this.callbacks = callbacks
-        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-            callbacks.onError("Speech recognition isn't available on this device")
-            return
-        }
+        // Not ready: the screen explains why when the mic is tapped.
+        if (!SpeechRecognizer.isRecognitionAvailable(context)) return
         recognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
             setRecognitionListener(listener)
         }
@@ -79,6 +77,7 @@ class AndroidSpeech(
             val text = firstResult(results)
             callbacks?.onListeningChanged(false)
             if (!text.isNullOrBlank()) callbacks?.onFinalText(text)
+            else callbacks?.onError(message(SpeechRecognizer.ERROR_NO_MATCH))
         }
 
         override fun onError(error: Int) {

@@ -1,14 +1,17 @@
 package com.example.voicetodo
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -17,114 +20,114 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Checklist
-import androidx.compose.material.icons.filled.EditNote
-import androidx.compose.material.icons.filled.Forum
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.voicetodo.data.ActionType
+import com.example.voicetodo.data.Todo
+import com.example.voicetodo.notify.LiveHub
 import com.example.voicetodo.stt.AndroidSpeech
-import com.example.voicetodo.ui.CalendarScreen
-import com.example.voicetodo.ui.ChatScreen
-import com.example.voicetodo.ui.ChatViewModel
-import com.example.voicetodo.ui.NotesScreen
-import com.example.voicetodo.ui.NotesViewModel
-import com.example.voicetodo.ui.TodoListScreen
-import com.example.voicetodo.ui.TodoViewModel
-import com.example.voicetodo.ui.VoiceController
+import com.example.voicetodo.ui.*
 import com.example.voicetodo.ui.theme.VoiceTodoTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
     private lateinit var speech: AndroidSpeech
+    /** Counts "Speak" taps from the notification so each one starts the mic once. */
+    private var voiceRequests by mutableIntStateOf(0)
+
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        lifecycleScope.launch(Dispatchers.Default) { LiveHub.refresh(applicationContext) }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         speech = AndroidSpeech(applicationContext)
-        requestStartupPermissions()
-        setContent { VoiceTodoTheme { AppRoot(speech) } }
+        // Contacts, calls and SMS are asked for only when a task needs them.
+        if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (savedInstanceState == null) takeVoice(intent)
+        setContent { VoiceTodoTheme { AppRoot(speech, voiceRequests) } }
     }
 
-    private fun requestStartupPermissions() {
-        val wanted = buildList {
-            add(Manifest.permission.READ_CONTACTS)
-            add(Manifest.permission.CALL_PHONE)
-            add(Manifest.permission.SEND_SMS)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                add(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }.filter {
-            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
-        }
-        if (wanted.isNotEmpty()) {
-            registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-                com.example.voicetodo.notify.NotificationHelper.showQuickAdd(applicationContext)
-            }.launch(wanted.toTypedArray())
-        }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        takeVoice(intent)
     }
+
+    private fun takeVoice(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_VOICE, false) == true) voiceRequests++
+    }
+
+    private fun granted(p: String) = ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
 
     override fun onDestroy() {
         speech.release()
         super.onDestroy()
     }
+
+    companion object { const val EXTRA_VOICE = "voice" }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+private enum class Tab(val label: String, val icon: ImageVector) {
+    TODAY("Today", Icons.Outlined.WbSunny),
+    PLAN("Plan", Icons.Outlined.ViewTimeline),
+    AI("Ask", Icons.Outlined.AutoAwesome)
+}
+
 @Composable
-private fun AppRoot(speech: AndroidSpeech) {
+private fun AppRoot(speech: AndroidSpeech, voiceRequests: Int) {
     val context = LocalContext.current
     val vm: TodoViewModel = viewModel()
+    val hub: HubViewModel = viewModel()
     val notesVm: NotesViewModel = viewModel()
     val chatVm: ChatViewModel = viewModel()
     val todos by vm.todos.collectAsStateWithLifecycle()
 
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(Tab.TODAY) }
+    var planSection by rememberSaveable { mutableIntStateOf(0) }
+    var notesOpen by rememberSaveable { mutableStateOf(false) }
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    val screens = rememberSaveableStateHolder()
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     val voice = remember { VoiceController() }
     var pendingHandler by remember { mutableStateOf<((String) -> Unit)?>(null) }
+    var needsContacts by remember { mutableStateOf<List<Todo>>(emptyList()) }
+
+    fun say(text: String) { scope.launch { snackbar.currentSnackbarData?.dismiss(); snackbar.showSnackbar(text) } }
 
     LaunchedEffect(Unit) {
         voice.startImpl = { speech.startListening() }
@@ -133,198 +136,149 @@ private fun AppRoot(speech: AndroidSpeech) {
             override fun onReady() { voice.onReady() }
             override fun onPartial(text: String) { voice.onPartial(text) }
             override fun onFinalText(text: String) { voice.onFinal(text) }
-            override fun onError(message: String) {
-                voice.onListening(false)
-                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-            }
-            override fun onListeningChanged(l: Boolean) { voice.onListening(l) }
+            override fun onError(message: String) { voice.onListening(false); say(message) }
+            override fun onListeningChanged(listening: Boolean) { voice.onListening(listening) }
         })
     }
 
-    val micPermission = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         val handler = pendingHandler
         pendingHandler = null
-        if (granted && handler != null) voice.request(handler)
-        else if (!granted) Toast.makeText(context, "Microphone permission needed", Toast.LENGTH_SHORT).show()
+        if (ok && handler != null) voice.request(handler) else if (!ok) say("Allow the microphone to speak tasks")
     }
 
-    // Any screen calls this to dictate; the result goes to onResult.
     fun startVoice(onResult: (String) -> Unit) {
-        if (!voice.ready) { Toast.makeText(context, "Setting up voice…", Toast.LENGTH_SHORT).show(); return }
-        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
-        if (granted) voice.request(onResult)
-        else { pendingHandler = onResult; micPermission.launch(Manifest.permission.RECORD_AUDIO) }
-    }
-
-    fun speakTasks() = startVoice { text ->
-        vm.addFromSpeech(text) { saved ->
-            val msg = when {
-                saved.isEmpty() -> "Nothing understood"
-                saved.size == 1 -> "Saved: ${saved.first().title}"
-                else -> "Saved ${saved.size} tasks"
-            }
-            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        when {
+            !voice.ready -> say("Speech recognition isn't available. Install or enable the Google app.")
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> voice.request(onResult)
+            else -> { pendingHandler = onResult; micPermission.launch(Manifest.permission.RECORD_AUDIO) }
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    // "Call papa at 6" needs contacts and call access; ask right after such a task is made, then look the number up again.
+    val actionPermissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        needsContacts.forEach(vm::update)
+        needsContacts = emptyList()
+    }
+
+    fun addTasks(text: String) = vm.addFromSpeech(text) { saved ->
+        val wanted = buildSet {
+            saved.forEach {
+                if (it.actionType in setOf(ActionType.CALL, ActionType.SMS, ActionType.WHATSAPP)) add(Manifest.permission.READ_CONTACTS)
+                if (it.actionType == ActionType.CALL) add(Manifest.permission.CALL_PHONE)
+                if (it.actionType == ActionType.SMS) add(Manifest.permission.SEND_SMS)
+            }
+        }.filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
+        if (wanted.isNotEmpty()) {
+            needsContacts = saved.filter { it.contactName != null }
+            actionPermissions.launch(wanted.toTypedArray())
+        }
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val message = if (saved.size == 1) "Added “${saved[0].title}”"
+            else "Added ${saved.size} tasks: ${saved.joinToString(", ") { it.title }}"
+            if (snackbar.showSnackbar(message, "Undo", duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) saved.forEach(vm::delete)
+        }
+    }
+
+    var handledVoice by rememberSaveable { mutableIntStateOf(0) }
+    LaunchedEffect(voiceRequests, voice.ready) {
+        if (voiceRequests > handledVoice && voice.ready) { handledVoice = voiceRequests; startVoice(::addTasks) }
+    }
+
+    BackHandler(tab != Tab.TODAY) { tab = Tab.TODAY }
+
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Column {
-                            Text("Voice Todo", fontWeight = FontWeight.SemiBold)
-                            Text(
-                                when (tab) {
-                                    1 -> "Tap a day, then speak to schedule it"
-                                    2 -> "Rough notes, cleaned up by AI"
-                                    3 -> "Chat with on-device Gemma"
-                                    else -> if (!voice.ready) "Setting up voice…" else "Tap the mic and speak a task"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        titleContentColor = MaterialTheme.colorScheme.onSurface
-                    )
-                )
-            },
+            snackbarHost = { SnackbarHost(snackbar) },
             floatingActionButton = {
-                if (tab == 0) CornerMic(voice.listening, voice.ready) { speakTasks() }
+                AnimatedVisibility(tab == Tab.TODAY || tab == Tab.PLAN, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
+                    FloatingActionButton(
+                        { startVoice(::addTasks) }, Modifier.size(64.dp), shape = CircleShape,
+                        containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary
+                    ) { Icon(Icons.Rounded.Mic, "Speak a task", Modifier.size(28.dp)) }
+                }
             },
-            bottomBar = { BottomTabs(tab) { tab = it } }
+            bottomBar = {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+                    Tab.entries.forEach { t ->
+                        NavigationBarItem(
+                            selected = tab == t, onClick = { tab = t },
+                            icon = { Icon(t.icon, null) }, label = { Text(t.label, maxLines = 1) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                            )
+                        )
+                    }
+                }
+            }
         ) { padding ->
-            val mod = Modifier.padding(padding)
-            when (tab) {
-                0 -> TodoListScreen(
-                    todos = todos,
-                    onToggle = vm::toggleDone,
-                    onDelete = vm::delete,
-                    onSave = vm::update,
-                    onAddTyped = { text ->
-                        vm.addFromSpeech(text) { saved ->
-                            val msg = if (saved.size == 1) "Added: ${saved.first().title}"
-                            else "Added ${saved.size} tasks"
-                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    modifier = mod
-                )
-                1 -> CalendarScreen(
-                    todos = todos,
-                    onSpeakForDate = { date -> startVoice { text -> vm.addFromSpeech(text, date) {} } },
-                    modifier = mod
-                )
-                2 -> NotesScreen(vm = notesVm, onDictate = { onText -> startVoice(onText) }, modifier = mod)
-                else -> ChatScreen(vm = chatVm, modifier = mod)
+            AnimatedContent(
+                tab, Modifier.padding(padding).consumeWindowInsets(padding).imePadding(),
+                transitionSpec = {
+                    val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                    (fadeIn(tween(200)) + slideInHorizontally(tween(260)) { dir * it / 12 }) togetherWith fadeOut(tween(90))
+                }, label = "tab"
+            ) { t ->
+                screens.SaveableStateProvider(t.name) {
+                    when (t) {
+                        Tab.TODAY -> TodayScreen(
+                            hub, onToggleTask = vm::toggleDone,
+                            onOpenPlan = { planSection = it; tab = Tab.PLAN },
+                            onOpenGoals = {}, onPractice = {}, onRest = {},
+                            onNotes = { notesOpen = true }, onSettings = { settingsOpen = true }
+                        )
+                        Tab.PLAN -> PlanScreen(hub, planSection, { planSection = it }, tasks = { mod ->
+                            TodoListScreen(todos, vm::toggleDone, vm::delete, vm::update, ::addTasks, mod)
+                        })
+                        Tab.AI -> ChatScreen(chatVm)
+                    }
+                }
             }
         }
 
-        AnimatedVisibility(visible = voice.listening, enter = fadeIn(), exit = fadeOut()) {
-            ListeningOverlay(partial = voice.partial, onStop = voice::stop)
+        AnimatedVisibility(notesOpen, enter = fadeIn() + slideInHorizontally { it / 8 }, exit = fadeOut()) {
+            BackHandler { notesOpen = false }
+            Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton({ notesOpen = false }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back to Today") }
+                    Text("Notes", style = MaterialTheme.typography.titleLarge)
+                }
+                NotesScreen(notesVm, onDictate = { startVoice(it) })
+            }
         }
-    }
-}
 
-@Composable
-private fun CornerMic(listening: Boolean, ready: Boolean, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    FloatingActionButton(
-        onClick = onClick,
-        shape = CircleShape,
-        containerColor = if (listening) scheme.error else scheme.primary,
-        contentColor = scheme.onPrimary,
-        modifier = Modifier.size(60.dp)
-    ) {
-        when {
-            !ready && !listening -> CircularProgressIndicator(
-                color = scheme.onPrimary, strokeWidth = 2.dp, modifier = Modifier.size(24.dp)
-            )
-            else -> Icon(
-                if (listening) Icons.Filled.Stop else Icons.Filled.Mic,
-                contentDescription = if (listening) "Stop" else "Speak a task",
-                modifier = Modifier.size(26.dp)
-            )
-        }
+        AnimatedVisibility(voice.listening, enter = fadeIn(), exit = fadeOut()) { ListeningOverlay(voice.partial, voice::stop) }
     }
-}
-
-@Composable
-private fun BottomTabs(selected: Int, onSelect: (Int) -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    NavigationBar(containerColor = scheme.surface, tonalElevation = 0.dp) {
-        val colors = NavigationBarItemDefaults.colors(
-            selectedIconColor = scheme.onPrimary,
-            selectedTextColor = scheme.onSurface,
-            indicatorColor = scheme.primary,
-            unselectedIconColor = scheme.onSurfaceVariant,
-            unselectedTextColor = scheme.onSurfaceVariant
-        )
-        NavigationBarItem(
-            selected = selected == 0, onClick = { onSelect(0) }, colors = colors,
-            icon = { Icon(Icons.Filled.Checklist, null) }, label = { Text("Tasks") }
-        )
-        NavigationBarItem(
-            selected = selected == 1, onClick = { onSelect(1) }, colors = colors,
-            icon = { Icon(Icons.Filled.CalendarMonth, null) }, label = { Text("Calendar") }
-        )
-        NavigationBarItem(
-            selected = selected == 2, onClick = { onSelect(2) }, colors = colors,
-            icon = { Icon(Icons.Filled.EditNote, null) }, label = { Text("Notes") }
-        )
-        NavigationBarItem(
-            selected = selected == 3, onClick = { onSelect(3) }, colors = colors,
-            icon = { Icon(Icons.Filled.Forum, null) }, label = { Text("AI Chat") }
-        )
-    }
+    if (settingsOpen) SettingsSheet(hub.prefs) { settingsOpen = false }
 }
 
 @Composable
 private fun ListeningOverlay(partial: String, onStop: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val pulse = rememberInfiniteTransition(label = "pulse")
-    val scale by pulse.animateFloat(
-        initialValue = 0.85f, targetValue = 1.15f,
-        animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "scale"
+    val scale by rememberInfiniteTransition(label = "pulse").animateFloat(
+        1f, 1.35f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "scale"
     )
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
-            .clickable(enabled = false) {},
-        contentAlignment = Alignment.Center
+            .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onStop),
+        contentAlignment = Alignment.BottomCenter
     ) {
-        Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = scheme.surface,
-            modifier = Modifier.fillMaxWidth().padding(28.dp)
-        ) {
+        Surface(shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp), color = scheme.surface, modifier = Modifier.fillMaxWidth()) {
             Column(
-                Modifier.fillMaxWidth().padding(28.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                Modifier.navigationBarsPadding().padding(24.dp, 32.dp, 24.dp, 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp)
             ) {
-                Box(
-                    Modifier.size(96.dp).scale(scale).clip(CircleShape).background(scheme.primary),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Filled.Mic, null, tint = scheme.onPrimary, modifier = Modifier.size(40.dp))
-                }
-                Text("Listening…", Modifier.padding(top = 20.dp), style = MaterialTheme.typography.titleLarge)
                 Text(
-                    partial.ifBlank { "Say something…" },
-                    Modifier.padding(top = 8.dp, start = 8.dp, end = 8.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
+                    partial.ifBlank { "Say your tasks" }, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center,
+                    color = if (partial.isBlank()) scheme.onSurfaceVariant else scheme.onSurface
                 )
-                OutlinedButton(onClick = onStop, modifier = Modifier.padding(top = 24.dp)) {
-                    Icon(Icons.Filled.Stop, null, Modifier.size(18.dp))
-                    Text("  Stop", style = MaterialTheme.typography.labelLarge)
+                Quiet("“And” starts a new task", align = TextAlign.Center)
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(120.dp)) {
+                    Box(Modifier.size(80.dp).scale(scale).clip(CircleShape).background(scheme.primary.copy(alpha = 0.25f)))
+                    FilledIconButton(onStop, Modifier.size(80.dp)) { Icon(Icons.Rounded.Mic, "Finish speaking", Modifier.size(34.dp)) }
                 }
             }
         }

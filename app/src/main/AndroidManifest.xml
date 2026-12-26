@@ -14,7 +14,7 @@
     <!-- Needed to find & launch other apps by name -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
-    <!-- Only used once, to download the optional Gemma AI model -->
+    <!-- News, market prices, videos, and the one-time AI model download -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Exact alarms so daily reminders fire on time even in Doze -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
@@ -23,15 +23,18 @@
     <application
         android:name=".VoiceTodoApp"
         android:allowBackup="true"
-        android:icon="@drawable/ic_launcher"
+        android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
-        android:roundIcon="@drawable/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.VoiceTodo">
 
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.VoiceTodo">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -53,6 +56,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".notify.BlockReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".notify.CompleteReceiver"
             android:exported="false" />
 
@@ -65,6 +72,9 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
     </application>

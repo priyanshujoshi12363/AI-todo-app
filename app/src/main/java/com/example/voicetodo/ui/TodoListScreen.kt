@@ -1,350 +1,194 @@
 package com.example.voicetodo.ui
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Chat
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Navigation
-import androidx.compose.material.icons.filled.OpenInNew
-import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.Sms
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.Navigation
+import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material.icons.outlined.Sms
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.example.voicetodo.data.ActionType
 import com.example.voicetodo.data.Recurrence
 import com.example.voicetodo.data.Todo
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val dayFmt = DateTimeFormatter.ofPattern("EEE, dd MMM", Locale.getDefault())
-private val timeFmt = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
+private val dayFmt = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
+private val timeFmt = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
 
-private fun dueParts(dueAt: Long?): Pair<String, String>? = dueAt?.let {
-    val z = Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())
-    z.format(dayFmt) to z.format(timeFmt)
+private fun local(ms: Long): LocalDateTime = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDateTime()
+
+fun formatDue(ms: Long): String {
+    val t = local(ms)
+    val time = t.format(timeFmt).lowercase()
+    return when (t.toLocalDate()) {
+        LocalDate.now() -> time
+        LocalDate.now().plusDays(1) -> "Tomorrow, $time"
+        LocalDate.now().minusDays(1) -> "Yesterday, $time"
+        else -> "${t.format(dayFmt)}, $time"
+    }
 }
 
-/** Kept for the calendar screen's summary line. */
-fun formatDue(dueAt: Long?): String? = dueParts(dueAt)?.let { "${it.first} · ${it.second}" }
+@Composable
+fun DueText(ms: Long, open: Boolean = true) = Text(
+    formatDue(ms), style = MaterialTheme.typography.labelMedium,
+    color = if (open && ms < System.currentTimeMillis()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+)
 
 @Composable
 fun TodoListScreen(
-    todos: List<Todo>,
-    onToggle: (Todo) -> Unit,
-    onDelete: (Todo) -> Unit,
-    onSave: (Todo) -> Unit,
-    onAddTyped: (String) -> Unit,
-    modifier: Modifier = Modifier
+    todos: List<Todo>, onToggle: (Todo) -> Unit, onDelete: (Todo) -> Unit, onSave: (Todo) -> Unit,
+    onAddTyped: (String) -> Unit, modifier: Modifier = Modifier
 ) {
-    var editing by remember { mutableStateOf<Todo?>(null) }
-    val current = editing
-    if (current != null) {
-        TaskEditor(
-            todo = current,
-            onSave = { onSave(it); editing = null },
-            onDelete = { onDelete(it); editing = null },
-            onBack = { editing = null },
-            modifier = modifier
-        )
-        return
-    }
+    var editing by rememberEditing<Todo>()
+    var input by rememberSaveable { mutableStateOf("") }
+    fun submit() { if (input.isNotBlank()) { onAddTyped(input); input = "" } }
 
-    Column(modifier.fillMaxSize()) {
-        TypeTaskBar(onAddTyped)
-        if (todos.isEmpty()) {
-            EmptyState(Modifier.weight(1f))
-        } else {
-            val active = todos.filter { !it.isDone }
-            val done = todos.filter { it.isDone }
-            LazyColumn(
-                Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (active.isNotEmpty()) {
-                    item { SectionHeader("TO DO", active.size) }
-                    items(active, key = { it.id }) { TodoRow(it, onToggle, onDelete) { editing = it } }
-                }
-                if (done.isNotEmpty()) {
-                    item { SectionHeader("COMPLETED", done.size) }
-                    items(done, key = { it.id }) { TodoRow(it, onToggle, onDelete) { editing = it } }
-                }
-                item { Spacer(Modifier.size(72.dp)) } // room for the mic button
-            }
-        }
-    }
-}
-
-@Composable
-private fun TypeTaskBar(onAdd: (String) -> Unit) {
-    var input by remember { mutableStateOf("") }
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        OutlinedTextField(
-            value = input,
-            onValueChange = { input = it },
-            modifier = Modifier.weight(1f),
-            placeholder = { Text("Type a task — e.g. “call mom at 6 pm”") },
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp)
-        )
-        IconButton(
-            onClick = { if (input.isNotBlank()) { onAdd(input); input = "" } },
-            enabled = input.isNotBlank()
-        ) {
-            Icon(Icons.AutoMirrored.Filled.Send, "Add task")
-        }
-    }
-}
-
-@Composable
-private fun SectionHeader(title: String, count: Int) {
-    Text(
-        "$title · $count",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)
+    val today = LocalDate.now()
+    val open = todos.filter { !it.isDone }
+    val groups = listOf(
+        "Today" to open.filter { it.dueAt != null && !local(it.dueAt).toLocalDate().isAfter(today) },
+        "Coming up" to open.filter { it.dueAt != null && local(it.dueAt).toLocalDate().isAfter(today) },
+        "Any time" to open.filter { it.dueAt == null },
+        "Done" to todos.filter { it.isDone }.sortedByDescending { it.doneAt ?: 0 }.take(30)
     )
+
+    Column(modifier) {
+        OutlinedTextField(
+            input, { input = it }, Modifier.fillMaxWidth().padding(16.dp, 0.dp, 16.dp, 8.dp),
+            placeholder = { Text("Finish deck and call papa at 6 pm") }, singleLine = true, shape = RoundedCornerShape(16.dp),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions { submit() },
+            trailingIcon = { IconButton(::submit, enabled = input.isNotBlank()) { Icon(Icons.AutoMirrored.Rounded.Send, "Add task") } }
+        )
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 104.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (todos.isEmpty()) item {
+                Panel(padding = 20.dp) {
+                    Text("Say it, it's saved", style = MaterialTheme.typography.headlineSmall)
+                    Quiet("“And” starts a new task, and one day covers them all:", Modifier.padding(top = 8.dp))
+                    listOf(
+                        "Tomorrow I have to finish the deck and practise guitar",
+                        "Call mom at 6 pm and open YouTube at 9 pm",
+                        "Kal shaam 6 baje papa ko call karo", "Daily standup at 9 am"
+                    ).forEach { Text("“$it”", Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodyLarge) }
+                }
+            }
+            groups.filter { it.second.isNotEmpty() }.forEach { (name, list) ->
+                item(key = name) { SectionTitle(name) { Quiet("${list.size}") } }
+                items(list, key = { it.id }) { TaskRow(it, onToggle, Modifier.animateItem()) { editing = it } }
+            }
+        }
+    }
+    editing?.let { t ->
+        TaskSheet(t, onClose = { editing = null }, onDelete = { onDelete(t); editing = null }) { onSave(it); editing = null }
+    }
 }
 
 @Composable
-private fun TodoRow(
-    todo: Todo,
-    onToggle: (Todo) -> Unit,
-    onDelete: (Todo) -> Unit,
-    onEdit: (Todo) -> Unit
-) {
+private fun TaskRow(t: Todo, onToggle: (Todo) -> Unit, modifier: Modifier, onEdit: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = scheme.surface,
-        border = BorderStroke(1.dp, scheme.outline),
-        modifier = Modifier.fillMaxWidth().clickable { onEdit(todo) }
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Custom monochrome check circle
-            Box(
-                Modifier
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .background(if (todo.isDone) scheme.primary else scheme.surface)
-                    .border(1.5.dp, if (todo.isDone) scheme.primary else scheme.outline, CircleShape)
-                    .clickable { onToggle(todo) },
-                contentAlignment = Alignment.Center
-            ) {
-                if (todo.isDone) Icon(
-                    Icons.Filled.Check, null, tint = scheme.onPrimary,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+    Surface(shape = RoundedCornerShape(16.dp), color = scheme.surface, modifier = modifier.fillMaxWidth()) {
+        Row(Modifier.clickable(onClick = onEdit).padding(6.dp, 6.dp, 14.dp, 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Tick(t.isDone, if (t.isDone) "Reopen ${t.title}" else "Complete ${t.title}") { onToggle(t) }
+            Column(Modifier.weight(1f).padding(start = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    todo.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (todo.isDone) scheme.onSurfaceVariant else scheme.onSurface,
-                    textDecoration = if (todo.isDone) TextDecoration.LineThrough else null
+                    t.title, style = MaterialTheme.typography.titleMedium,
+                    color = if (t.isDone) scheme.onSurfaceVariant else scheme.onSurface,
+                    textDecoration = if (t.isDone) TextDecoration.LineThrough else null
                 )
-                val parts = dueParts(todo.dueAt)
-                val actionChip = actionChip(todo.actionType)
-                if (parts != null || actionChip != null) {
-                    Row(
-                        Modifier.padding(top = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (parts != null) Chip(Icons.Outlined.Schedule, "${parts.first} · ${parts.second}")
-                        if (todo.recurrence != Recurrence.NONE) {
-                            Chip(Icons.Filled.Repeat, todo.recurrence.name.lowercase(Locale.getDefault()))
-                        }
-                        if (actionChip != null) Chip(actionChip.first, actionChip.second)
+                if (t.dueAt != null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    DueText(t.dueAt, !t.isDone)
+                    if (t.recurrence != Recurrence.NONE) {
+                        Icon(Icons.Outlined.Repeat, null, Modifier.size(14.dp), tint = scheme.onSurfaceVariant)
+                        Text(t.recurrence.label, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
                     }
                 }
             }
-
-            IconButton(onClick = { onDelete(todo) }) {
-                Icon(Icons.Filled.Delete, "Delete", tint = scheme.onSurfaceVariant)
-            }
+            actionIcon(t.actionType)?.let { (icon, label) -> Icon(icon, label, Modifier.size(20.dp), tint = scheme.onSurfaceVariant) }
         }
     }
 }
 
-private val editFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.US)
+private val Recurrence.label get() = when (this) { Recurrence.NONE -> "Once"; Recurrence.DAILY -> "Daily"; Recurrence.WEEKLY -> "Weekly" }
 
-@Composable
-private fun TaskEditor(
-    todo: Todo,
-    onSave: (Todo) -> Unit,
-    onDelete: (Todo) -> Unit,
-    onBack: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var title by remember { mutableStateOf(todo.title) }
-    var contact by remember { mutableStateOf(todo.contactName ?: "") }
-    var whenText by remember {
-        mutableStateOf(
-            todo.dueAt?.let {
-                Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDateTime().format(editFmt)
-            } ?: ""
-        )
-    }
-
-    Column(modifier.fillMaxSize().padding(14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-            Text("Edit task", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-            IconButton(onClick = { onDelete(todo) }) { Icon(Icons.Filled.Delete, "Delete") }
-        }
-
-        OutlinedTextField(
-            value = title, onValueChange = { title = it },
-            label = { Text("Task") },
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-        )
-        OutlinedTextField(
-            value = whenText, onValueChange = { whenText = it },
-            label = { Text("When (yyyy-MM-dd HH:mm, blank = none)") },
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-        )
-        if (todo.actionType != ActionType.NONE) {
-            OutlinedTextField(
-                value = contact, onValueChange = { contact = it },
-                label = { Text("Contact / target") },
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-            )
-        }
-
-        Button(
-            onClick = {
-                val dueAt = whenText.trim().takeIf { it.isNotEmpty() }?.let {
-                    runCatching {
-                        LocalDateTime.parse(it, editFmt).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                    }.getOrNull()
-                }
-                onSave(
-                    todo.copy(
-                        title = title.trim().ifBlank { todo.title },
-                        dueAt = dueAt,
-                        contactName = contact.trim().ifBlank { null },
-                        phoneNumber = if (contact.trim() != (todo.contactName ?: "")) null else todo.phoneNumber
-                    )
-                )
-            },
-            enabled = title.isNotBlank(),
-            modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-            shape = RoundedCornerShape(12.dp)
-        ) { Text("Save changes") }
-    }
-}
-
-private fun actionChip(action: ActionType): Pair<ImageVector, String>? = when (action) {
-    ActionType.CALL -> Icons.Filled.Call to "auto-call"
-    ActionType.SMS -> Icons.Filled.Sms to "auto-text"
-    ActionType.WHATSAPP -> Icons.Filled.Chat to "whatsapp"
-    ActionType.OPEN_APP -> Icons.Filled.OpenInNew to "open app"
-    ActionType.NAVIGATE -> Icons.Filled.Navigation to "navigate"
+private fun actionIcon(a: ActionType): Pair<ImageVector, String>? = when (a) {
+    ActionType.CALL -> Icons.Outlined.Call to "Calls when due"
+    ActionType.SMS -> Icons.Outlined.Sms to "Texts when due"
+    ActionType.WHATSAPP -> Icons.Outlined.ChatBubbleOutline to "Opens WhatsApp when due"
+    ActionType.OPEN_APP -> Icons.Outlined.OpenInNew to "Opens the app when due"
+    ActionType.NAVIGATE -> Icons.Outlined.Navigation to "Starts navigation when due"
     ActionType.NONE -> null
 }
 
 @Composable
-private fun Chip(icon: ImageVector, text: String) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(scheme.surfaceVariant)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(icon, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
-        Spacer(Modifier.width(4.dp))
-        Text(text, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+private fun TaskSheet(todo: Todo, onClose: () -> Unit, onDelete: () -> Unit, onSave: (Todo) -> Unit) {
+    val context = LocalContext.current
+    var title by remember { mutableStateOf(todo.title) }
+    var contact by remember { mutableStateOf(todo.contactName.orEmpty()) }
+    var due by remember { mutableStateOf(todo.dueAt?.let(::local)) }
+    var repeat by remember { mutableStateOf(todo.recurrence) }
+    fun pickTime(d: LocalDate) {
+        val t = due ?: LocalDateTime.now().plusHours(1).withMinute(0)
+        TimePickerDialog(context, { _, h, m -> due = d.atTime(h, m) }, t.hour, t.minute, false).show()
     }
-}
-
-@Composable
-private fun EmptyState(modifier: Modifier) {
-    val scheme = MaterialTheme.colorScheme
-    Column(
-        modifier.fillMaxSize().padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Box(
-            Modifier.size(84.dp).clip(CircleShape).background(scheme.surfaceVariant),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Filled.Mic, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(38.dp))
+    fun pickDate() {
+        val d = due?.toLocalDate() ?: LocalDate.now()
+        DatePickerDialog(context, { _, y, m, day -> pickTime(LocalDate.of(y, m + 1, day)) }, d.year, d.monthValue - 1, d.dayOfMonth).show()
+    }
+    Sheet("Edit task", onClose) {
+        Field(title, { title = it }, "Task")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(::pickDate) {
+                Text(due?.let { "${it.format(dayFmt)}, ${it.format(timeFmt).lowercase()}" } ?: "Set a reminder")
+            }
+            if (due != null) TextButton({ due = null; repeat = Recurrence.NONE }) { Text("Remove") }
         }
-        Text(
-            "No tasks yet",
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(top = 20.dp)
-        )
-        Text(
-            "Tap the mic and just say it — for example:",
-            style = MaterialTheme.typography.bodyMedium,
-            color = scheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 6.dp)
-        )
-        listOf(
-            "“I want to watch a movie today”",
-            "“Call mom tomorrow at 6 pm”",
-            "“Daily standup at 9 am”",
-            "“Pay rent on 31”"
-        ).forEach {
-            Text(
-                it,
-                style = MaterialTheme.typography.bodyMedium,
-                color = scheme.onSurface,
-                modifier = Modifier.padding(top = 6.dp)
-            )
+        if (due != null) Pills(Recurrence.entries, repeat, { it.label }) { repeat = it }
+        if (todo.contactName != null) Field(contact, { contact = it }, "Contact")
+        SaveRow(title.isNotBlank(), onDelete) {
+            onSave(todo.copy(
+                title = title.trim(), recurrence = repeat,
+                dueAt = due?.atZone(ZoneId.systemDefault())?.toInstant()?.toEpochMilli(),
+                contactName = contact.trim().ifBlank { null },
+                phoneNumber = if (contact.trim() == todo.contactName.orEmpty()) todo.phoneNumber else null
+            ))
         }
     }
 }

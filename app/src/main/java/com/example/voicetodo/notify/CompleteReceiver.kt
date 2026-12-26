@@ -21,6 +21,7 @@ class CompleteReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 TodoRepository(appContext).markDoneById(id)
+                LiveHub.refresh(appContext)
             } finally {
                 pending.finish()
             }

@@ -31,9 +31,20 @@ class TodoRepository(context: Context) {
     /** Mark a task done by id (used from the notification action). */
     suspend fun markDoneById(id: Long) {
         val todo = dao.byId(id) ?: return
-        if (!todo.isDone) {
-            dao.update(todo.copy(isDone = true))
-            scheduler.cancel(id)
+        if (!todo.isDone) complete(todo)
+    }
+
+    /** One-off tasks close; recurring ones roll forward to their next occurrence. */
+    private suspend fun complete(todo: Todo) {
+        val now = System.currentTimeMillis()
+        scheduler.cancel(todo.id)
+        val next = todo.dueAt?.let { ReminderScheduler.rollForward(it, todo.recurrence, now) }
+        if (next != null) {
+            val rolled = todo.copy(dueAt = next, doneAt = now)
+            dao.update(rolled)
+            scheduler.schedule(rolled)
+        } else {
+            dao.update(todo.copy(isDone = true, doneAt = now))
         }
     }
 
@@ -52,10 +63,10 @@ class TodoRepository(context: Context) {
     }
 
     suspend fun toggleDone(todo: Todo) {
-        val updated = todo.copy(isDone = !todo.isDone)
-        dao.update(updated)
-        if (updated.isDone) scheduler.cancel(updated.id)
-        else if (updated.dueAt != null) scheduler.schedule(updated)
+        if (!todo.isDone) { complete(todo); return }
+        val reopened = todo.copy(isDone = false, doneAt = null)
+        dao.update(reopened)
+        if (reopened.dueAt != null && reopened.dueAt > System.currentTimeMillis()) scheduler.schedule(reopened)
     }
 
     suspend fun delete(todo: Todo) {
@@ -63,10 +74,16 @@ class TodoRepository(context: Context) {
         dao.delete(todo)
     }
 
-    /** Re-arm every reminder — used after device reboot. */
+    /** Re-arm every reminder after a reboot or update, without re-firing ones from long ago. */
     suspend fun rescheduleAll() {
-        dao.withReminders()
-            .filter { !it.isDone && it.dueAt != null }
-            .forEach { scheduler.schedule(it) }
+        val now = System.currentTimeMillis()
+        dao.withReminders().filter { !it.isDone }.forEach { todo ->
+            val due = todo.dueAt ?: return@forEach
+            val at = if (due > now) due else ReminderScheduler.rollForward(due, todo.recurrence, now)
+            when {
+                at != null -> scheduler.schedule(todo.copy(dueAt = at))
+                now - due < 12 * 60 * 60 * 1000L && now - due > 0 -> scheduler.schedule(todo) // missed while off
+            }
+        }
     }
 }

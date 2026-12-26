@@ -23,5 +23,7 @@ data class Todo(
     val contactName: String? = null,
     val phoneNumber: String? = null,
     /** Extra payload: message text (SMS/WhatsApp), app name (OPEN_APP), or place (NAVIGATE). */
-    val actionArg: String? = null
+    val actionArg: String? = null,
+    /** Last time this was completed (recurring tasks stay open but remember this). */
+    val doneAt: Long? = null
 )

@@ -55,6 +55,20 @@ object TodoParser {
             text = text.replace(nowRegex, " ")
         }
 
+        // --- "in 20 minutes" / "in an hour" ---
+        var relative: LocalDateTime? = null
+        Regex("\\bin\\s+(\\d+|an?|half an)\\s+(minutes?|mins?|hours?|days?)\\b").find(text)?.let { m ->
+            val unit = m.groupValues[2]
+            val n = m.groupValues[1].toLongOrNull() ?: 1L
+            relative = when {
+                m.groupValues[1] == "half an" -> now.plusMinutes(30)
+                unit.startsWith("min") -> now.plusMinutes(n)
+                unit.startsWith("hour") -> now.plusHours(n)
+                else -> now.plusDays(n)
+            }
+            text = text.replace(m.value, " ")
+        }
+
         // --- recurrence ---
         var recurrence = Recurrence.NONE
         if (Regex("\\b(daily|every ?day|each day)\\b").containsMatchIn(text)) {
@@ -93,7 +107,15 @@ object TodoParser {
         // --- date ---
         var date: LocalDate? = null
 
+        val tonight = Regex("\\btonight\\b").containsMatchIn(text)
         when {
+            tonight -> {
+                date = today; text = text.replace(Regex("\\btonight\\b"), " ")
+                time = time?.let { if (it.hour in 1..11) it.plusHours(12) else it } ?: LocalTime.of(21, 0)
+            }
+            Regex("\\bday after tomorrow\\b").containsMatchIn(text) -> {
+                date = today.plusDays(2); text = text.replace(Regex("\\bday after tomorrow\\b"), " ")
+            }
             Regex("\\btoday\\b").containsMatchIn(text) -> {
                 date = today; text = text.replace(Regex("\\btoday\\b"), " ")
             }
@@ -108,7 +130,7 @@ object TodoParser {
                 if (Regex("\\b$word\\b").containsMatchIn(text)) {
                     date = today.with(TemporalAdjusters.nextOrSame(dow))
                     if (!date!!.isAfter(today)) date = date!!.plusWeeks(1)
-                    text = text.replace(Regex("\\b(on\\s+)?$word\\b"), " ")
+                    text = text.replace(Regex("\\b((?:on|by|this|next)\\s+)?$word\\b"), " ")
                     break
                 }
             }
@@ -152,8 +174,14 @@ object TodoParser {
         val dueAt = when {
             // "right now" -> fire in a few seconds (time to save + schedule).
             immediate -> now.plusSeconds(5).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            relative != null -> relative!!.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
             date != null -> {
-                val t = time ?: LocalTime.of(9, 0) // default reminder time
+                // Default reminder is 9 am; for "today" said later than that, remind in the evening.
+                val t = time ?: when {
+                    date != today || now.hour < 9 -> LocalTime.of(9, 0)
+                    now.hour < 20 -> LocalTime.of(20, 0)
+                    else -> LocalTime.of(23, 30)
+                }
                 LocalDateTime.of(date, t).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
             }
             else -> null
@@ -173,35 +201,104 @@ object TodoParser {
         )
     }
 
-    // Verbs that start a new task — used to split "buy milk and call mom".
-    private val taskVerbs = listOf(
+    // Words that start a new task.
+    private val taskVerbs = setOf(
         "call", "phone", "dial", "ring", "text", "message", "sms", "whatsapp",
-        "open", "launch", "start", "navigate", "go", "drive", "buy", "get",
-        "watch", "play", "remind", "remember", "schedule", "email", "send",
-        "note", "book", "order", "pay", "set", "download", "pick"
+        "open", "launch", "start", "navigate", "go", "drive", "buy", "get", "watch", "play",
+        "remind", "remember", "schedule", "email", "send", "note", "book", "order", "pay", "set",
+        "download", "pick", "do", "finish", "complete", "study", "learn", "read", "write", "revise",
+        "practice", "practise", "make", "build", "fix", "ship", "launch", "submit", "meet", "attend",
+        "solve", "clean", "wash", "cook", "eat", "drink", "sleep", "wake", "run", "walk", "exercise",
+        "workout", "meditate", "prepare", "plan", "review", "check", "update", "create", "design",
+        "record", "edit", "post", "publish", "upload", "code", "test", "push", "deploy", "visit",
+        "take", "give", "bring", "return", "apply", "register", "research", "talk", "ask", "tell",
+        "reply", "work", "rest", "train", "stretch", "jog", "pray", "pack", "print", "charge", "turn"
+    )
+
+    // Verbs shared across a list: "study maths and physics" -> study maths, study physics.
+    private val sharedVerbs = setOf(
+        "buy", "order", "call", "study", "revise", "learn", "read", "practice", "practise", "finish", "complete"
+    )
+
+    private val messageVerbs = setOf("text", "sms", "message", "whatsapp", "send", "tell")
+
+    private const val DAY =
+        "(?:on\\s+|by\\s+|this\\s+|next\\s+)?(?:today|tonight|day after tomorrow|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|daily|every ?day"
+    private const val CLOCK = "(?:at\\s+\\w+(?::\\d{2})?(?:\\s+\\w+)?(?:\\s*(?:am|pm)\\b)?|\\d{1,2}(?::\\d{2})?\\s*(?:am|pm)\\b)"
+    private val dayRegex = Regex("\\b(?:$DAY)\\b")
+    private val leadingWhen = Regex(
+        "^(?:$DAY)\\b(?:\\s+(?:at\\s+\\w+(?::\\d{2})?(?:\\s+(?:am|pm)\\b)?|\\d{1,2}(?::\\d{2})?\\s*(?:am|pm)\\b))?"
+    )
+    private val clockRegex = Regex("\\b$CLOCK")
+    private val leadIn = Regex(
+        "^(?:please|can you|could you|hey|ok|okay|so|to|i want to|i need to|i have to|i've to|i wanna|i gotta|i must|i should|i will|i'll|" +
+            "i would like to|i'd like to|have to|need to|want to|remind me to|remember to|let me)\\s+"
     )
 
     /**
      * Parse ONE spoken command that may contain SEVERAL tasks and return a todo for each.
-     * Splits on "and then", "then", "also", "next", and on "and" only when the next word
-     * starts a new task (so "text mom I'm coming and bringing food" stays one task).
+     * "and" separates tasks, and a day said once applies to everything after it:
+     *   "tomorrow I have to finish the deck and practice guitar" -> two tasks, both tomorrow.
+     * Message bodies stay whole: "text mom I'm coming and bringing food" is one task.
      */
     fun parseMultiple(rawInput: String, now: LocalDateTime = LocalDateTime.now()): List<Todo> {
-        val parts = splitIntoTasks(rawInput)
-        val todos = parts.map { parse(it, now) }
+        val todos = splitIntoTasks(rawInput).map { parse(it, now) }
         return todos.ifEmpty { listOf(parse(rawInput, now)) }
     }
 
-    private fun splitIntoTasks(input: String): List<String> {
-        var t = normalizeHinglish(input.lowercase(Locale.US))
-        // Strong separators always split.
-        t = t.replace(Regex("\\b(?:and then|then|after that|afterwards|after which|also|next|plus)\\b"), "|")
-        // A plain "and" splits when a new task verb follows — allowing filler like
-        // "and i want to call ..." or "and please open ...".
-        val verbs = taskVerbs.joinToString("|") { Regex.escape(it) }
-        val filler = "(?:i want to |i need to |i have to |i wanna |i would like to |please |remind me to |remember to )?"
-        t = t.replace(Regex("\\band\\s+$filler(?=(?:$verbs)\\b)"), "|")
-        return t.split("|").map { it.trim() }.filter { it.isNotBlank() }
+    /** Drop "tomorrow at 6", "I have to", ... so the first remaining word is the verb. */
+    private fun core(piece: String): String {
+        var t = piece.trim()
+        while (true) {
+            val next = t.replaceFirst(leadingWhen, "").trim().replaceFirst(leadIn, "").trim()
+            if (next == t) return t
+            t = next
+        }
+    }
+
+    private fun firstWord(s: String) = core(s).substringBefore(' ')
+
+    internal fun splitIntoTasks(input: String): List<String> {
+        val flat = input.lowercase(Locale.US).replace(Regex("[\\n;]+"), " | ")
+        var t = flat.split("|").joinToString("|") { normalizeHinglish(it) }
+        t = t.replace(
+            Regex("\\b(?:and then|then|after that|afterwards|after which|and also|also|plus|next(?!\\s+(?:week|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday)))\\b"),
+            "|"
+        )
+
+        val pieces = mutableListOf<String>()
+        for (chunk in t.split("|").map { it.trim() }.filter { it.isNotBlank() }) {
+            var start = true
+            for (part in chunk.split(Regex("\\s+(?:and|&)\\s+|,\\s+")).map { it.trim() }.filter { it.isNotBlank() }) {
+                val prev = pieces.lastOrNull()
+                if (start || prev == null) { pieces += part; start = false; continue }
+                val word = firstWord(part)
+                val isNewTask = word in taskVerbs || leadIn.containsMatchIn("$part ")
+                when {
+                    isNewTask -> pieces += part
+                    // "...and bringing food" belongs to the message; "monday and friday", "5 and 6" are not tasks.
+                    firstWord(prev) in messageVerbs || core(part).isBlank() || part.first().isDigit() ->
+                        pieces[pieces.lastIndex] = "$prev and $part"
+                    firstWord(prev) in sharedVerbs -> pieces += "${firstWord(prev)} $part"
+                    else -> pieces += part
+                }
+            }
+        }
+
+        // Carry the day (and a time spoken up front) forward.
+        var day: String? = null
+        var full: String? = null
+        return pieces.map { piece ->
+            val own = dayRegex.find(piece)
+            if (own != null) {
+                day = own.value
+                full = leadingWhen.find(piece)?.value ?: own.value
+                piece
+            } else {
+                val prefix = if (clockRegex.containsMatchIn(piece)) day else full
+                if (prefix != null) "$prefix $piece" else piece
+            }
+        }
     }
 
     private data class ActionSpec(
@@ -292,6 +389,7 @@ object TodoParser {
         // Day / time words.
         t = t.replace(Regex("\\baaj\\b"), " today ")
         t = t.replace(Regex("\\bkal\\b"), " tomorrow ")
+        t = t.replace(Regex("\\b(?:parso|parson)\\b"), " day after tomorrow ")
         t = t.replace(Regex("\\b(?:abhi|turant)\\b"), " now ")
         t = t.replace(Regex("\\baur\\b"), " and ")
         t = t.replace(Regex("\\byaad\\s+(?:dilao|dilana|dila|rakhna|rakho)\\b"), " remind me to ")
@@ -334,7 +432,7 @@ object TodoParser {
         var t = " $text "
         // Strip "intent" filler so "i want to watch movie" -> "watch movie".
         val fillers = listOf(
-            "i want to", "i wanna", "i need to", "i have to", "i've got to", "i gotta",
+            "i want to", "i wanna", "i need to", "i have to", "have to", "need to", "i've got to", "i gotta",
             "i would like to", "i'd like to", "i am going to", "i'm going to",
             "i'm gonna", "going to", "gonna", "i will", "i'll", "let me", "let's",
             "i plan to", "i'm planning to", "planning to", "i should", "i must",
@@ -344,7 +442,7 @@ object TodoParser {
         for (f in fillers) t = t.replace(Regex("\\b${Regex.escape(f)}\\b"), " ")
         // Leftover standalone prepositions/articles from date/time removal.
         t = t.replace(Regex("\\b(at|on|the|a|an)\\b"), " ")
-        return t.replace(Regex("\\s+"), " ").trim()
+        return t.replace(Regex("\\s+"), " ").trim().removePrefix("to ")
             .replaceFirstChar { it.uppercase() }
     }
 }

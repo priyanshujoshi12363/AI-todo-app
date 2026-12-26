@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
-import androidx.core.app.RemoteInput
 import androidx.core.content.getSystemService
 import com.example.voicetodo.MainActivity
 import com.example.voicetodo.R
@@ -17,12 +16,14 @@ import com.example.voicetodo.ui.ActionActivity
 object NotificationHelper {
     const val CHANNEL_ID = "todo_reminders"
     const val CALL_CHANNEL_ID = "call_alerts"
-    const val QUICK_CHANNEL_ID = "quick_add"
+    const val QUICK_CHANNEL_ID = "live_plan"
+    const val BLOCK_CHANNEL_ID = "timetable_blocks"
     const val QUICK_NOTIF_ID = 424242
     const val KEY_QUICK_TEXT = "quick_text"
 
     fun createChannel(context: Context) {
         val nm = context.getSystemService<NotificationManager>() ?: return
+        nm.deleteNotificationChannel("quick_add") // replaced by the live plan
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "Todo reminders", NotificationManager.IMPORTANCE_HIGH)
                 .apply { description = "Reminders for your daily tasks" }
@@ -35,39 +36,22 @@ object NotificationHelper {
                 }
         )
         nm.createNotificationChannel(
-            NotificationChannel(QUICK_CHANNEL_ID, "Quick add", NotificationManager.IMPORTANCE_LOW)
-                .apply { description = "Add a task straight from the notification shade" }
+            NotificationChannel(QUICK_CHANNEL_ID, "Live plan", NotificationManager.IMPORTANCE_DEFAULT)
+                .apply {
+                    description = "Now, next, today's progress and milestones, with quick add"
+                    setShowBadge(false)
+                    setSound(null, null) // visible with the main notifications, but never makes noise
+                }
         )
-    }
-
-    /** Persistent notification with an inline reply to add a task without opening the app. */
-    fun showQuickAdd(context: Context, lastAdded: String? = null) {
-        val remoteInput = RemoteInput.Builder(KEY_QUICK_TEXT).setLabel("Type a task…").build()
-        val replyPending = PendingIntent.getBroadcast(
-            context, 7, Intent(context, QuickAddReceiver::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or
-                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
+        // No sound and no channel vibration: Buzzer does the vibrating, so it works in silent mode too.
+        nm.createNotificationChannel(
+            NotificationChannel(BLOCK_CHANNEL_ID, "Timetable alarms", NotificationManager.IMPORTANCE_HIGH)
+                .apply {
+                    description = "Vibrates when a block in your timetable starts"
+                    setSound(null, null)
+                    enableVibration(false)
+                }
         )
-        val action = NotificationCompat.Action.Builder(R.drawable.ic_check, "Add task", replyPending)
-            .addRemoteInput(remoteInput)
-            .setAllowGeneratedReplies(false)
-            .build()
-
-        val openPending = PendingIntent.getActivity(
-            context, 8, Intent(context, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val notification = NotificationCompat.Builder(context, QUICK_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher)
-            .setContentTitle("Voice Todo")
-            .setContentText(lastAdded?.let { "Added: $it" } ?: "Tap ‘Add task’ to jot one down")
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .addAction(action)
-            .setContentIntent(openPending)
-            .build()
-        context.getSystemService<NotificationManager>()?.notify(QUICK_NOTIF_ID, notification)
     }
 
     fun show(context: Context, id: Long, title: String) {
@@ -88,7 +72,7 @@ object NotificationHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("Todo reminder")
             .setContentText(title)
             .setStyle(NotificationCompat.BigTextStyle().bigText(title))
@@ -129,7 +113,7 @@ object NotificationHelper {
             else -> "Scheduled action"
         }
         val notification = NotificationCompat.Builder(context, CALL_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(title)
             .setContentText("Tap to open")
             .setPriority(NotificationCompat.PRIORITY_MAX)
